@@ -30,6 +30,11 @@ loan.
   the answer is yes and is forfeited if it is no, so fishing for information about healthy loans costs money.
 - **Liquidation** takes shares worth the debt plus a 5% penalty and leaves the rest with the borrower. It is tested
   again under encryption when it settles, so a borrower who repaid in the meantime loses nothing.
+- **Seized shares are sold.** A liquidation leaves the market holding shares where the pool held a loan. Anyone
+  may buy them with confidential dollars at 3% under the current price, and the dollars go to the pool. The buyer
+  names an encrypted amount and gets that, or all that is for sale if that is less, and pays for what they get; a
+  buyer who cannot pay gets nothing. The penalty (5%) is larger than the discount, so at an unchanged price a sale
+  brings in more than the debt that was written off, and the contract refuses to be deployed otherwise.
 - **Borrowers pay interest** at a public yearly rate (8% on this testnet) through a public index, the way
   Compound does it. Each encrypted debt is stored as of the index at the borrower's last action and is multiplied
   up under encryption when the loan is next touched, so a debt grows without anyone seeing it.
@@ -41,27 +46,28 @@ loan.
   borrowers pay. A reading older than its lifetime stops paying until someone asks again.
 
 What stays public: that an address has a loan, the share price, the market's rules and rates, and tenths of the
-pool lent out. What stays encrypted: every amount, and therefore every liquidation price.
+pool lent out. What stays encrypted: every amount, and therefore every liquidation price. One party learns one
+amount: whoever buys seized shares knows how many they bought.
 
 ## What runs today
 
-| Claim                                                                                                                                                                                                                                                                                                                                                                           | Where it ran                                                    | Proof                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| A full loan with real confidential tokens: supply, deposit, borrow, a reading of the pool (2 tenths lent out, lenders earn 1.44%), a refused over-limit borrow, repay, withdraw, a health check that answers "no", a price fall, a health check that answers "yes", a liquidation that takes just over 7 of 9 shares and returns the rest, and a lender whose $10,000 has grown | BNB Smart Chain testnet (chain 97), through Zama's live relayer | [`docs/testnet-loan.json`](docs/testnet-loan.json): every transaction hash, gas used and timings |
-| Neither an unrelated wallet nor the pool's own owner, lender and keeper can decrypt the borrower's debt                                                                                                                                                                                                                                                                         | BNB Smart Chain testnet                                         | Same file: the relayer answers "not authorized to decrypt"                                       |
-| 25 tests, including a forged health answer, a forged pool reading, an expired check, a stale price, a loan that interest alone pushes over its limit, and a pool that cannot cover a loan                                                                                                                                                                                       | Local FHEVM                                                     | `npm test`                                                                                       |
-| Every call fits Zama's compute limits; the heaviest, reading the pool, uses 6.1 of the 20 million units allowed, and a borrow 5.1                                                                                                                                                                                                                                               | Local FHEVM                                                     | `npm test` prints the table                                                                      |
-| The web app, with a wallet made in the browser: mint and wrap test shares, reveal, deposit 10, borrow $2,000, watch the debt grow, supply $500, read the pool (2 tenths), repay in full with interest, an over-limit borrow that moves nothing, a simulated 35% price fall, a health check and a liquidation that leaves 2.82 shares                                            | BNB Smart Chain testnet, by hand on Dec 23 2026                 | [privityhq.vercel.app/app](https://privityhq.vercel.app/app) links each transaction on BscScan   |
+| Claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Where it ran                                                    | Proof                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A full loan with real confidential tokens: supply, deposit, borrow, a reading of the pool (2 tenths lent out, lenders earn 1.44%), a refused over-limit borrow, repay, withdraw, a health check that answers "no", a price fall, a health check that answers "yes", a liquidation that takes just over 7 of 9 shares and returns the rest, a buyer who asks for 50 seized shares and gets the 7 for sale for $2,037, and a lender who then withdraws everything, $10,000 plus interest | BNB Smart Chain testnet (chain 97), through Zama's live relayer | [`docs/testnet-loan.json`](docs/testnet-loan.json): every transaction hash, gas used and timings |
+| Neither an unrelated wallet nor the pool's own owner, lender and keeper can decrypt the borrower's debt                                                                                                                                                                                                                                                                                                                                                                                | BNB Smart Chain testnet                                         | Same file: the relayer answers "not authorized to decrypt"                                       |
+| 29 tests, including a forged health answer, a forged pool reading, an expired check, a stale price, a loan that interest alone pushes over its limit, a pool that cannot cover a loan, a buyer who cannot pay, and a lender paid in full after a liquidation and a sale                                                                                                                                                                                                                | Local FHEVM                                                     | `npm test`                                                                                       |
+| Every call fits Zama's compute limits; the heaviest, reading the pool, uses 6.1 of the 20 million units allowed, a borrow 5.1 and a purchase of seized shares 4.1                                                                                                                                                                                                                                                                                                                      | Local FHEVM                                                     | `npm test` prints the table                                                                      |
+| The web app, with a wallet made in the browser: mint and wrap test shares, reveal, deposit 10, borrow $2,000, a simulated 35% price fall, a health check and a liquidation, then the buy card: 3 seized shares bought for $851.18, a request for 50 that bought the 4.18 left, and a third request that moved nothing. On the contracts before this deployment, also by hand: supply $500, read the pool, repay in full with interest, an over-limit borrow that moves nothing         | BNB Smart Chain testnet, by hand on Dec 23 2026                 | [privityhq.vercel.app/app](https://privityhq.vercel.app/app) links each transaction on BscScan   |
 
 Contracts on BNB Smart Chain testnet ([`docs/deployment.json`](docs/deployment.json)):
 
 | Contract                                        | Address                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Market                                          | [`0x935847901b9bc37078e75e745f9c77af4379c54d`](https://testnet.bscscan.com/address/0x935847901b9bc37078e75e745f9c77af4379c54d) |
-| Confidential stock (cTSLAMock)                  | [`0xee98e2bba6b093eed92a256b687d2b9fbea2659a`](https://testnet.bscscan.com/address/0xee98e2bba6b093eed92a256b687d2b9fbea2659a) |
-| Test stock it wraps (TSLAMock, anyone can mint) | [`0xe57c587257bd122588609b1e816194afec026ed9`](https://testnet.bscscan.com/address/0xe57c587257bd122588609b1e816194afec026ed9) |
+| Market                                          | [`0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d`](https://testnet.bscscan.com/address/0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d) |
+| Confidential stock (cTSLAMock)                  | [`0x3ca2f19759a46cf470ea185339fadf3648a8be4a`](https://testnet.bscscan.com/address/0x3ca2f19759a46cf470ea185339fadf3648a8be4a) |
+| Test stock it wraps (TSLAMock, anyone can mint) | [`0x7813a1143b6c637685b12f046b51f1842eb1f1c9`](https://testnet.bscscan.com/address/0x7813a1143b6c637685b12f046b51f1842eb1f1c9) |
 | Confidential dollar (Zama's cUSDCMock)          | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
-| Stand-in price source                           | [`0x0637bd95899d5282bd1c6e8288f9b5823b64cd22`](https://testnet.bscscan.com/address/0x0637bd95899d5282bd1c6e8288f9b5823b64cd22) |
+| Stand-in price source                           | [`0xc3356d25bf30078662a25538c8dbba9f8e99ab2a`](https://testnet.bscscan.com/address/0xc3356d25bf30078662a25538c8dbba9f8e99ab2a) |
 
 ## Not done yet
 
@@ -71,9 +77,12 @@ Contracts on BNB Smart Chain testnet ([`docs/deployment.json`](docs/deployment.j
   (`IPriceSource`), so a signed feed can replace the stand-in without touching the market.
 - **Anyone can make the testnet price fall** by up to 60% for 15 minutes (`simulateFall`). That switch exists so a
   visitor can watch a liquidation; it would not exist on a mainnet.
-- **Shares taken by liquidations stay in the market**, counted in an encrypted total only the pool owner can
-  read. Selling them for dollars is not built, so after a liquidation the pool holds shares where it held a loan,
-  and lenders can only withdraw the dollars that are there.
+- **Seized shares sell at a fixed discount, when someone buys them.** Until then the pool holds shares where it
+  held a loan, and if the price keeps falling before a buyer comes, a sale can bring in less than the debt. There
+  is no auction that deepens the discount over time.
+- **A buyer of seized shares learns how many they got.** Someone who buys everything for sale after each
+  liquidation can work out the size of each liquidated loan. Loans that are not liquidated are never exposed this
+  way.
 - **The borrowers' rate is fixed.** It does not move with how much of the pool is lent out, and the 10% kept back from
   lenders cannot be withdrawn by anyone in this version.
 - **The pool can be read once a minute on this testnet.** Each reading publishes one number from 0 to 10; a real
@@ -113,6 +122,8 @@ product: three tabs for the three roles (borrow, lend, keep watch).
   a visitor needs nothing installed. A guest wallet gets test BNB for gas from `/api/drip`, which needs `DRIP_KEY`
   in `web/.env.local`: the key of a wallet that holds only test BNB. Without it the app still works with a wallet
   you fund yourself.
+- **Seized shares** are bought on the Keep watch tab. How many are for sale is encrypted, so the app compares the
+  buyer's own balances before and after and says what the purchase did.
 - **Interest** is shown live: the app decrypts the stored amount once and scales it by the public index, so a debt
   or a lender's balance ticks up without another decryption. The Lend tab has the button that reads the pool.
 - **A request the market refuses moves nothing and does not revert.** The app decrypts the position afterwards and
