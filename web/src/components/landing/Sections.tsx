@@ -356,7 +356,7 @@ const measured = [
   {
     figure: testnetRun.tbnbSpent.slice(0, 6),
     unit: ' tBNB',
-    label: 'Gas for that whole run, four contract deploys included.',
+    label: 'Spent on that whole run: gas, four contract deploys and one forfeited bond.',
   },
   {
     figure: '29',

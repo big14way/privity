@@ -1,0 +1,82 @@
+{
+  "what": "One pass through the web app by hand with a guest wallet (a key made in the browser), on the deployed contracts. Amounts are encrypted on chain, so the figures in each step are what the app showed after decrypting them for this wallet; the transactions and the events they emitted can be checked by anyone.",
+  "network": "BNB Smart Chain testnet (chain 97)",
+  "wallet": "0xdFd6715231399dCF4Aa4a536fF8f3F8B4aE052CA",
+  "market": "0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d",
+  "priceSource": "0xc3356d25bf30078662a25538c8dbba9f8e99ab2a",
+  "explorer": "https://testnet.bscscan.com/tx/",
+  "steps": [
+    {
+      "step": "Deposit collateral, 10 shares. The app showed: collateral 10 shares, debt $0.00",
+      "contract": "market",
+      "event": "Deposited",
+      "tx": "0x1f7c79e7ff72ab1660cdcd77ea6e60f6ed326f98945bdba60a167f5c9db657b6",
+      "at": "2026-12-23T12:10:46.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Borrow $2,000. The app showed: debt $2,000.00, loan to value 44.4%, liquidated below $333.33",
+      "contract": "market",
+      "event": "Borrowed",
+      "tx": "0xeacf67e55744582fa13e59b871d7d85898ad4ce4aece4b56711f8cafacff443e",
+      "at": "2026-12-23T12:11:08.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Fall 35%. The app showed the price at $292.50",
+      "contract": "priceSource",
+      "event": "FallSimulated",
+      "tx": "0x14062e001055f9a2e746f8a3b0e03811c361554914432ccf81a116b33e75e4e3",
+      "at": "2026-12-23T12:11:45.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Stake the bond and ask about its own loan",
+      "contract": "market",
+      "event": "HealthCheckOpened",
+      "tx": "0xa9d95884580ddd16d566bb872fdede8bc47e50029f15e4b3389adec077f56754",
+      "at": "2026-12-23T12:11:56.000Z",
+      "status": "success"
+    },
+    {
+      "step": "The signed answer is settled: over the limit, so the loan is liquidated. The app showed 2.82 shares left and a debt of $0.00",
+      "contract": "market",
+      "event": "HealthCheckClosed",
+      "tx": "0x967ffeafd0484e2d2636d480c580556a79c46bfdc81faf075d1ef4470c6fa195",
+      "at": "2026-12-23T12:12:07.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Buy 3 seized shares. The app showed: \"You bought 3 shares for $851.18\"",
+      "contract": "market",
+      "event": "SeizedSharesBought",
+      "tx": "0x00774be22dfd05423ce8a6b530ded874364a033949bf62bd646f66d1e80f899d",
+      "at": "2026-12-23T12:12:46.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Ask for 50 seized shares. The app showed: \"You bought 4.18 shares for $1,185.83\", all that was left",
+      "contract": "market",
+      "event": "SeizedSharesBought",
+      "tx": "0xf7b3c92ce01cc0d74e7b9e1488e9bdfc652990e4a000505a70769d9c67fc301b",
+      "at": "2026-12-23T12:13:25.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Ask for 1 more. The app showed: \"Nothing moved\", because nothing was left for sale",
+      "contract": "market",
+      "event": "SeizedSharesBought",
+      "tx": "0x72de3034c61b9ecee19f5c29627100b499b7a84e4cf75685a3056e44107d6172",
+      "at": "2026-12-23T12:13:54.000Z",
+      "status": "success"
+    },
+    {
+      "step": "End the fall. The app showed the price back at $450.00",
+      "contract": "priceSource",
+      "event": "FallEnded",
+      "tx": "0x7a2bb74b4e58d2ace25c7436df45e427aa4b94747429a27431314e56a4f72906",
+      "at": "2026-12-23T12:14:29.000Z",
+      "status": "success"
+    }
+  ]
+}
