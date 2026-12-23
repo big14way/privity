@@ -149,9 +149,9 @@ flowchart LR
   names an encrypted amount and gets that, or all that is for sale if that is less, and pays for what they get; a
   buyer who cannot pay gets nothing. The penalty (10%) is larger than the discount, so at an unchanged price a sale
   brings in more than the debt that was written off, and the contract refuses to be deployed otherwise.
-- **Borrowers pay interest** at a public yearly rate through a public index. The rate
-  follows the one public figure about the pool: 2% plus 0.75% for each tenth lent out, and 6% more for each tenth
-  past eight, so a nearly empty pool gets expensive. Each encrypted debt is stored as of the index at the borrower's last action and is multiplied
+- **Borrowers pay interest** at a public yearly rate through a public index. The rate follows the one public figure
+  about the pool: 2% plus 0.75% for each tenth lent out, and 6% more for each tenth past eight, so a nearly empty
+  pool gets expensive. Each encrypted debt is stored as of the index at the borrower's last action and is multiplied
   up under encryption when the loan is next touched, so a debt grows without anyone seeing it.
 - **Lenders are paid** on the share of the pool that is lent out. That share is encrypted, so the market reads one
   number about itself under encryption: tenths lent out, from 0 to 10, rounded down. Only that number is decrypted
