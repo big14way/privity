@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity ^0.8.27;
 
-import {IPriceSource} from "./IPriceSource.sol";
+import {IPriceSource} from "../IPriceSource.sol";
 
 /// @title ManualPriceSource
-/// @notice A stand-in price source: its owner types the price in. It exists so the market can be run and
-///         tested end to end before a real feed is connected. It is not a price oracle.
+/// @notice A price source for tests: its owner types the price in, and the price ages like a real one, so
+///         the market's handling of a stale price can be tested. It is not a price oracle.
 contract ManualPriceSource is IPriceSource {
     address public immutable owner;
     uint64 private _price;

@@ -47,7 +47,7 @@ const stranger = privateKeyToAccount(generatePrivateKey());
 const market = artifact('PrivityMarket').abi;
 const wrapper = artifact('ConfidentialWrapper').abi;
 const erc20 = artifact('mocks/MockERC20').abi;
-const source = artifact('ManualPriceSource').abi;
+const source = artifact('TestnetPriceSource').abi;
 // Zama's test dollar is its own deployment; these are the three calls used on its ordinary side.
 const usdc = parseAbi([
   'function mint(address to, uint256 amount)',
@@ -89,7 +89,9 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     'Confidential Tesla (Mock)',
     'cTSLAMock',
   ]);
-  const priceSource = await deploy('deploy the stand-in price source', deployer, 'ManualPriceSource', [450n * PRICE]);
+  const priceSource = await deploy('deploy the testnet price source (a stand-in)', deployer, 'TestnetPriceSource', [
+    450n * PRICE,
+  ]);
   // 50% to borrow, 60% to be liquidated, 5% penalty, prices up to a day old, checks settled within 10 minutes.
   const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', [
     stock,
@@ -206,7 +208,7 @@ async function healthCheck(step: string, expected: boolean) {
 await send('set the share price to $450', deployer, {
   address: d.priceSource,
   abi: source,
-  functionName: 'setPrice',
+  functionName: 'setBasePrice',
   args: [450n * PRICE],
 });
 
@@ -332,7 +334,7 @@ await healthCheck('health check at $450', false);
 await send('the share price falls to $300', deployer, {
   address: d.priceSource,
   abi: source,
-  functionName: 'setPrice',
+  functionName: 'setBasePrice',
   args: [300n * PRICE],
 });
 await healthCheck('health check at $300', true);

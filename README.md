@@ -35,23 +35,27 @@ every amount, and therefore every liquidation price.
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | A full loan with real confidential tokens: supply, deposit, borrow, a refused over-limit borrow, repay, withdraw, a health check that answers "no", a price fall, a health check that answers "yes", a liquidation that takes 7 of 9 shares and returns 2 | BNB Smart Chain testnet (chain 97), through Zama's live relayer | [`docs/testnet-loan.json`](docs/testnet-loan.json): every transaction hash, gas used and timings |
 | Neither an unrelated wallet nor the pool's own owner, lender and keeper can decrypt the borrower's debt                                                                                                                                                   | BNB Smart Chain testnet                                         | Same file: the relayer answers "not authorized to decrypt"                                       |
-| 15 tests, including a forged health answer, an expired check, a stale price and a pool that cannot cover a loan                                                                                                                                           | Local FHEVM                                                     | `npm test`                                                                                       |
+| 18 tests, including a forged health answer, an expired check, a stale price and a pool that cannot cover a loan                                                                                                                                           | Local FHEVM                                                     | `npm test`                                                                                       |
 | Every call fits Zama's compute limits; the heaviest, a liquidation, uses 4.6 of the 20 million units allowed                                                                                                                                              | Local FHEVM                                                     | `npm test` prints the table                                                                      |
 
 Contracts on BNB Smart Chain testnet ([`docs/deployment.json`](docs/deployment.json)):
 
 | Contract                                        | Address                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Market                                          | [`0xeb2e96260da4caf322fb18bc25b4601d5f504ecc`](https://testnet.bscscan.com/address/0xeb2e96260da4caf322fb18bc25b4601d5f504ecc) |
-| Confidential stock (cTSLAMock)                  | [`0x3e06c2685640a1f5cec29947ce818a05606c1002`](https://testnet.bscscan.com/address/0x3e06c2685640a1f5cec29947ce818a05606c1002) |
-| Test stock it wraps (TSLAMock, anyone can mint) | [`0x0386aeffa7c34b50fe0aa5b61aeb36e23cd927f3`](https://testnet.bscscan.com/address/0x0386aeffa7c34b50fe0aa5b61aeb36e23cd927f3) |
+| Market                                          | [`0x0523a88ad2652d528e7b37c77f917fc407eee6d3`](https://testnet.bscscan.com/address/0x0523a88ad2652d528e7b37c77f917fc407eee6d3) |
+| Confidential stock (cTSLAMock)                  | [`0x23678bf3e79620ccaf1f5a32c00e23265ebaa0e7`](https://testnet.bscscan.com/address/0x23678bf3e79620ccaf1f5a32c00e23265ebaa0e7) |
+| Test stock it wraps (TSLAMock, anyone can mint) | [`0x9159fc690a2fdd3e78074e8fc676e98327e1f664`](https://testnet.bscscan.com/address/0x9159fc690a2fdd3e78074e8fc676e98327e1f664) |
 | Confidential dollar (Zama's cUSDCMock)          | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
-| Stand-in price source                           | [`0x9437f5aae454e6a9f983dadfdee000a0f89aa6e4`](https://testnet.bscscan.com/address/0x9437f5aae454e6a9f983dadfdee000a0f89aa6e4) |
+| Stand-in price source                           | [`0xa074389790e3955b5b6cc0ee780a19c7f6031b2b`](https://testnet.bscscan.com/address/0xa074389790e3955b5b6cc0ee780a19c7f6031b2b) |
 
 ## Not done yet
 
-- **The share price is typed in by the contract owner** (`ManualPriceSource`, a labelled stand-in), and the stock is
-  a test token. A real price feed is not connected.
+- **The share price is typed in by the contract owner** (`TestnetPriceSource`, a labelled stand-in), and the stock is
+  a test token. No signed price feed is connected: the two pull oracles that carry US stock prices, Pyth and
+  RedStone, both moved behind paid API keys in 2026. The market reads its price through one small interface
+  (`IPriceSource`), so a signed feed can replace the stand-in without touching the market.
+- **Anyone can make the testnet price fall** by up to 60% for 15 minutes (`simulateFall`). That switch exists so a
+  visitor can watch a liquidation; it would not exist on a mainnet.
 - **Lenders earn no interest yet**, and shares taken by liquidations stay in the market, counted in an encrypted
   total only the pool owner can read. Selling them is not built.
 - The web app and the demo video.
