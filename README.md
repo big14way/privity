@@ -149,7 +149,7 @@ flowchart LR
   names an encrypted amount and gets that, or all that is for sale if that is less, and pays for what they get; a
   buyer who cannot pay gets nothing. The penalty (10%) is larger than the discount, so at an unchanged price a sale
   brings in more than the debt that was written off, and the contract refuses to be deployed otherwise.
-- **Borrowers pay interest** at a public yearly rate through a public index, the way Compound does it. The rate
+- **Borrowers pay interest** at a public yearly rate through a public index. The rate
   follows the one public figure about the pool: 2% plus 0.75% for each tenth lent out, and 6% more for each tenth
   past eight, so a nearly empty pool gets expensive. Each encrypted debt is stored as of the index at the borrower's last action and is multiplied
   up under encryption when the loan is next touched, so a debt grows without anyone seeing it.
@@ -159,16 +159,6 @@ flowchart LR
   the borrow rate x tenths lent out x 90%; the other 10% stays in the pool as a buffer. Rounding down, and leaving
   interest that has not been added to a debt yet out of the count, keep what lenders are promised at or under what
   borrowers pay. A reading older than its lifetime stops paying until someone asks again.
-
-## Prior work
-
-[Ghostlend](https://github.com/Himess/ghostlend), second in the Builder Track of Season 3 of the Zama Developer
-Program, showed on Sepolia that a confidential lending market can liquidate on one revealed bit, refuse requests
-without reverting, and set its rates from a utilisation figure revealed once per epoch. Privity builds on those
-ideas. What is its own: collateral that is a tokenized stock, with limits that follow the exchange's hours; a bond
-that makes each question about a loan cost money; the sale of seized collateral under encryption; a pool figure that
-is published only as tenths, rounded down; a guest wallet, so a visitor needs nothing installed; and one whole loan
-recorded on BNB testnet transaction by transaction.
 
 ## Who can read what
 
