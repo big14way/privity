@@ -4,8 +4,9 @@
 //   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts            reuse the contracts in docs/deployment.json
 //   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts --fresh    deploy new ones first
 //
-// The deployer wallet plays the pool's owner, the lender and the keeper. The borrower is a new wallet made
-// for this run, so the test also shows that owner, lender and keeper cannot read the borrower's numbers.
+// The deployer wallet plays the pool's owner, the lender, the keeper and the buyer of seized shares. The borrower
+// is a new wallet made for this run, so the test also shows that owner, lender and keeper cannot read the
+// borrower's numbers.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -95,7 +96,8 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
   ]);
   // 50% to borrow, 60% to be liquidated, 5% penalty, prices up to a day old, checks settled within 10 minutes.
   // Borrowers pay 8% a year and a tenth of it stays in the pool. On this testnet the pool may be read once a
-  // minute so a visitor can try it; a real market would allow it far less often.
+  // minute so a visitor can try it; a real market would allow it far less often. Seized shares sell 3% under
+  // the price.
   const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', [
     stock,
     ZAMA_CUSDC,
@@ -107,7 +109,7 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     600,
     BOND,
     REWARD,
-    { borrowRateBps: 800, reserveBps: 1000, readingGap: 60, readingLife: 30 * 24 * 60 * 60 },
+    { borrowRateBps: 800, reserveBps: 1000, readingGap: 60, readingLife: 30 * 24 * 60 * 60, saleDiscountBps: 300 },
   ]);
   d = {
     network: 'BNB Smart Chain testnet',
@@ -162,6 +164,7 @@ async function tokenBalance(token: Hex, of: typeof borrower) {
     functionName: 'confidentialBalanceOf',
     args: [of.address],
   })) as Hex;
+  if (BigInt(handle) === 0n) return 0n; // never held any
   return retry('holder decrypts balance', () => decryptAs(of, handle, token));
 }
 
@@ -234,20 +237,20 @@ await send('set the share price to $450', deployer, {
 await send(
   'lender mints test dollars',
   deployer,
-  { address: d.dollarUnderlying, abi: usdc, functionName: 'mint', args: [deployer.address, 10_000n * DOLLARS] },
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'mint', args: [deployer.address, 13_000n * DOLLARS] },
   true,
 );
 await send(
   'lender approves the wrapper',
   deployer,
-  { address: d.dollarUnderlying, abi: usdc, functionName: 'approve', args: [d.dollar, 10_000n * DOLLARS] },
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'approve', args: [d.dollar, 13_000n * DOLLARS] },
   true,
 );
-await send('lender wraps $10,000 into confidential dollars', deployer, {
+await send('lender wraps $13,000 into confidential dollars: $10,000 for the pool, $3,000 kept for later', deployer, {
   address: d.dollar,
   abi: wrapper,
   functionName: 'wrap',
-  args: [deployer.address, 10_000n * DOLLARS],
+  args: [deployer.address, 13_000n * DOLLARS],
 });
 await send(
   'lender lets the market move their confidential dollars',
@@ -404,6 +407,52 @@ expect('debt left', p.debt, 0n);
 await act('withdraw the shares that are left (encrypted)', 'withdraw', p.collateral);
 expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, borrower), 93n * SHARES);
 
+// The market now holds about 7 shares where the pool held a $2,000 loan. Anyone may buy them with dollars at
+// 3% under the price; the buyer asks for far more than there is and gets what is for sale.
+{
+  const [salePrice] = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'salePrice',
+  })) as [bigint, boolean];
+  expect('sale price', salePrice, 291n * PRICE);
+  const sharesBefore = await tokenBalance(d.stock, deployer);
+  const dollarsBefore = await tokenBalance(d.dollar, deployer);
+
+  await send('a buyer asks for 50 seized shares at $291, 3% under the price (encrypted)', deployer, {
+    address: d.market,
+    abi: market,
+    functionName: 'buySeized',
+    args: await encrypt(50n * SHARES, d.market, deployer),
+  });
+
+  const bought = (await tokenBalance(d.stock, deployer)) - sharesBefore;
+  const paid = dollarsBefore - (await tokenBalance(d.dollar, deployer));
+  steps.push({
+    step: 'the buyer reads their own balances: they got what was for sale and paid for that much',
+    by: deployer.address,
+    result: { sharesBought: Number(bought) / 1e6, dollarsPaid: Number(paid) / 1e6, pricePerShare: 291 },
+  });
+  console.log(`bought ${String(Number(bought) / 1e6)} shares for $${String(Number(paid) / 1e6)}`);
+  expectJustOver('shares bought', bought, 7n * SHARES);
+  expectJustOver('dollars paid', paid, 2037n * DOLLARS);
+
+  const [forSale, proceeds] = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'saleTotals',
+  })) as [Hex, Hex];
+  const left = await retry('owner decrypts what is still for sale', () => decryptAs(deployer, forSale, d.market));
+  const cameIn = await retry('owner decrypts the sale proceeds', () => decryptAs(deployer, proceeds, d.market));
+  steps.push({
+    step: 'pool owner reads the sale totals: nothing left for sale, and more came in than was written off',
+    by: deployer.address,
+    result: { sharesStillForSale: Number(left) / 1e6, saleProceedsDollars: Number(cameIn) / 1e6 },
+  });
+  expect('shares still for sale', left, 0n);
+  if (cameIn < 2000n * DOLLARS) throw new Error('the sale brought in less than the debt written off');
+}
+
 // The lender's balance is brought up to date when they next act; supplying nothing is enough.
 await send('lender touches their balance (supplies $0, encrypted)', deployer, {
   address: d.market,
@@ -427,6 +476,41 @@ await send('lender touches their balance (supplies $0, encrypted)', deployer, {
   console.log(`lender balance: $${String(Number(supplied) / 1e6)}`);
   expectJustOver('lender balance', supplied, 10_000n * DOLLARS);
   if (supplied === 10_000n * DOLLARS) throw new Error('the lender earned no interest');
+
+  // With the sale's dollars in the pool, the lender can take everything out, interest included.
+  await send('lender withdraws everything (asks for $20,000, encrypted)', deployer, {
+    address: d.market,
+    abi: market,
+    functionName: 'withdrawSupply',
+    args: await encrypt(20_000n * DOLLARS, d.market, deployer),
+  });
+  const after = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'suppliedOf',
+    args: [deployer.address],
+  })) as Hex;
+  const leftIn = await retry('lender decrypts their balance', () => decryptAs(deployer, after, d.market));
+  steps.push({
+    step: 'lender reads their balance in the pool after withdrawing: paid in full',
+    by: deployer.address,
+    result: { suppliedDollars: Number(leftIn) / 1e6, withdrawnDollars: Number(supplied - leftIn) / 1e6 },
+  });
+  console.log(`lender withdrew $${String(Number(supplied - leftIn) / 1e6)}`);
+  expect('lender balance after withdrawing', leftIn, 0n);
+
+  // Leave the testnet pool with dollars to lend to whoever tries the app next.
+  await send(
+    'lender supplies $10,000 again for the next visitor (encrypted)',
+    deployer,
+    {
+      address: d.market,
+      abi: market,
+      functionName: 'supply',
+      args: await encrypt(10_000n * DOLLARS, d.market, deployer),
+    },
+    true,
+  );
 }
 
 const [seized, writtenOff] = (await publicClient.readContract({
