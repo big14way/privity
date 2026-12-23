@@ -72,3 +72,13 @@ export function liquidationPrice(debt: bigint, shares: bigint, liquidationLtvBps
   if (shares === 0n || debt === 0n) return undefined;
   return (debt * PRICE_UNIT * BPS) / (shares * liquidationLtvBps);
 }
+
+/** "1 tenth", "3 tenths". */
+export function tenths(n: number | bigint): string {
+  return Number(n) === 1 ? '1 tenth' : `${Number(n)} tenths`;
+}
+
+/** "1 tenth of the pool is lent out", "3 tenths of the pool are lent out". */
+export function tenthsLentOut(n: number | bigint): string {
+  return `${tenths(n)} of the pool ${Number(n) === 1 ? 'is' : 'are'} lent out`;
+}

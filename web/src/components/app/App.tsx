@@ -20,6 +20,8 @@ import {
   short,
   valueOf,
   withInterest,
+  tenths,
+  tenthsLentOut,
 } from '@/lib/format';
 
 import { Providers } from './Providers';
@@ -333,8 +335,8 @@ function PositionCard({ account, market, own }: { account: AccountState; market:
                 {liq !== undefined ? showPrice(liq) : '—'}
               </span>
             ) : (
-              <span className="cipher inline-flex items-center gap-2 text-[17px] leading-[34px]">
-                <Icon name="lock" size={15} /> not stored anywhere
+              <span className="cipher inline-flex items-center gap-2 whitespace-nowrap text-[15px] leading-[34px]">
+                <Icon name="lock" size={15} /> not stored
               </span>
             )}
           </p>
@@ -752,7 +754,7 @@ function LendTab({
       const band = await actions.readPool(step, pending);
       setNote({
         tone: 'good',
-        text: `${band} tenths of the pool are lent out. That one number is now public; nothing else about the pool is.`,
+        text: `${tenthsLentOut(band)}. That one number is now public; nothing else about the pool is.`,
       });
     });
   };
@@ -783,7 +785,7 @@ function LendTab({
             { k: 'Lenders earn', v: market.ready ? `${percent(market.supplyRateBps, 2)} a year` : '—' },
             {
               k: 'Pool lent out',
-              v: !market.ready ? '—' : everRead ? `${market.utilisationBand} tenths` : 'not read yet',
+              v: !market.ready ? '—' : everRead ? tenths(market.utilisationBand) : 'not read yet',
             },
           ].map((x) => (
             <div key={x.k} className="rounded-2xl bg-bg px-4 py-4">

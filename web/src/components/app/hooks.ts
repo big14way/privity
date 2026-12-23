@@ -13,7 +13,7 @@ import { type Address, type Hex, parseEther } from 'viem';
 import { useBalance, useConnection, usePublicClient, useReadContracts, useWriteContract } from 'wagmi';
 
 import { deployment, erc20Abi, marketAbi, priceSourceAbi, wrapperAbi } from '@/lib/contracts';
-import { isZeroHandle } from '@/lib/format';
+import { isZeroHandle, tenthsLentOut } from '@/lib/format';
 
 export const MARKET = deployment.market as Address;
 export const STOCK = deployment.stock as Address;
@@ -446,7 +446,7 @@ export function useActions(account: AccountState, marketState: MarketState) {
         });
         await send(
           step,
-          `Settling: ${answer.band} tenths of the pool are lent out`,
+          `Settling: ${tenthsLentOut(answer.band)}`,
           marketCall('settleUtilisation', [answer.band, answer.proof]),
         );
         return answer.band;
