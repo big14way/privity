@@ -23,3 +23,11 @@ tmp
 coverage.json
 pnpm-lock.yaml
 yarn.lock
+
+# web app
+.next
+.vercel
+.env*.local
+next-env.d.ts
+*.tsbuildinfo
+web/AGENTS.md

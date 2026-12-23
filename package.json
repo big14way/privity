@@ -38,7 +38,8 @@
     "prettier:write": "prettier --write \"**/*.{js,json,md,ts,yml}\"",
     "test": "hardhat test",
     "test:coverage": "hardhat test --coverage",
-    "loan:testnet": "node scripts/testnet-loan.ts"
+    "loan:testnet": "node scripts/testnet-loan.ts",
+    "export:web": "node scripts/export-web.ts"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",

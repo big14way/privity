@@ -1,0 +1,226 @@
+@import 'tailwindcss';
+
+:root {
+  --bg: #07080a;
+  --panel: #0e1013;
+  --panel-2: #15181c;
+  --line: rgba(237, 235, 228, 0.09);
+  --line-strong: rgba(237, 235, 228, 0.16);
+  --ink: #edebe4;
+  --muted: #8a8d93;
+  --accent: #c8ff3d;
+  --accent-ink: #07080a;
+  --warn: #ffb547;
+  --bad: #ff6b5e;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-display: 'Clash Display', var(--font-geist), system-ui, sans-serif;
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html {
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--ink);
+  scroll-behavior: smooth;
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+}
+.h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(32px, 4.2vw, 46px);
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.h3 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.lead {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* The template's pill button: label on the left, a round arrow button inside it on the right. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 6px 6px 22px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.2s,
+    opacity 0.2s;
+}
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pill .dot {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.pill:not(:disabled):hover .dot {
+  transform: rotate(45deg);
+}
+.pill-accent {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pill-accent .dot {
+  background: var(--accent-ink);
+  color: var(--accent);
+}
+.pill-dark {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.pill-dark .dot {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+.pill-ink {
+  background: var(--accent-ink);
+  color: var(--ink);
+}
+.pill-ink .dot {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pill-plain {
+  padding: 13px 22px;
+}
+
+.card {
+  background: var(--panel);
+  border-radius: 24px;
+  padding: 28px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.field {
+  width: 100%;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 0 16px;
+  font-size: 18px;
+  color: var(--ink);
+  outline: none;
+  transition: box-shadow 0.2s;
+}
+.field:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.field::placeholder {
+  color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+.cipher {
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee var(--marquee-time, 40s) linear infinite;
+}
+.marquee-mask {
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.marquee-mask:hover .marquee {
+  animation-play-state: paused;
+}
+
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse {
+  animation: pulse-dot 1.8s ease-in-out infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee,
+  .pulse {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
