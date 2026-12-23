@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 
 import { Icon, Logo, PillLink, Scramble } from '@/components/ui';
 import { REPO } from '@/lib/chain';
+import { testnetRun } from '@/lib/contracts';
 
 const spring = (delay: number, duration = 0.9) => ({ type: 'spring' as const, bounce: 0.1, duration, delay });
 
@@ -172,7 +173,7 @@ const stats = [
   { figure: '0', label: 'Position amounts in public state or events' },
   { figure: '1 bit', label: 'All a health check ever reveals' },
   { figure: '50%', label: 'Most you can borrow against your stock' },
-  { figure: '30', label: 'Steps in the loan recorded on BNB testnet' },
+  { figure: String(testnetRun.steps.length), label: 'Steps in the loan recorded on BNB testnet' },
 ];
 
 export function Hero() {

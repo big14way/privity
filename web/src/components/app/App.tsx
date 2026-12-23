@@ -11,6 +11,7 @@ import {
   UNIT,
   amount,
   dollars,
+  exactDollars,
   liquidationPrice,
   ltvBps,
   parseAmount,
@@ -18,6 +19,7 @@ import {
   price as showPrice,
   short,
   valueOf,
+  withInterest,
 } from '@/lib/format';
 
 import { Providers } from './Providers';
@@ -270,7 +272,11 @@ function Connect() {
 function PositionCard({ account, market, own }: { account: AccountState; market: MarketState; own: OwnNumbers }) {
   const h = account.ready ? account.handles : undefined;
   const collateral = own.read(h?.collateral);
-  const debt = own.read(h?.debt);
+  const debt = withInterest(
+    own.read(h?.debt),
+    market.ready ? market.borrowIndex : undefined,
+    account.ready ? account.debtIndex : undefined,
+  );
   const sharePrice = market.ready ? market.price : undefined;
   const known = collateral !== undefined && debt !== undefined && sharePrice !== undefined && market.ready;
   const ltv = known ? ltvBps(debt, collateral, sharePrice) : undefined;
@@ -313,7 +319,11 @@ function PositionCard({ account, market, own }: { account: AccountState; market:
           <p className="mt-3">
             <Sealed big own={own} handle={h?.debt} value={debt !== undefined ? dollars(debt) : undefined} />
           </p>
-          <p className="mt-2 text-[13px] text-muted">confidential dollars</p>
+          <p className="mt-2 text-[13px] text-muted">
+            {debt !== undefined && debt > 0n && market.ready
+              ? `${exactDollars(debt)} with interest at ${percent(market.borrowRateBps, 2)} a year`
+              : `confidential dollars${market.ready ? ` · ${percent(market.borrowRateBps, 2)} a year` : ''}`}
+          </p>
         </div>
         <div>
           <p className="text-[14px] text-muted">Liquidated below</p>
@@ -407,11 +417,17 @@ function ActionCard({
   const [text, setText] = useState('');
   const [note, setNote] = useState<Note>(null);
   const runner = useRunner();
-  const watch = useRef<{ verb: Verb; c?: bigint; d?: bigint; hc: Hex; hd: Hex } | null>(null);
+  const watch = useRef<{ verb: Verb; value: bigint; c?: bigint; d?: bigint; hc: Hex; hd: Hex } | null>(null);
 
   const h = account.ready ? account.handles : undefined;
   const collateral = own.read(h?.collateral);
-  const debt = own.read(h?.debt);
+  // The debt as the contract stores it (as of the borrower's last action), and what is owed right now.
+  const storedDebt = own.read(h?.debt);
+  const debt = withInterest(
+    storedDebt,
+    market.ready ? market.borrowIndex : undefined,
+    account.ready ? account.debtIndex : undefined,
+  );
   const walletShares = own.read(h?.shares);
   const walletDollars = own.read(h?.dollars);
   const value = parseAmount(text);
@@ -437,8 +453,10 @@ function ActionCard({
         ? limits?.room
         : verb === 'repay'
           ? debt !== undefined && walletDollars !== undefined
-            ? debt < walletDollars
-              ? debt
+            ? // A cent over what is owed now, so interest that arrives before the transaction lands is covered.
+              // The market never takes more than the debt.
+              debt + 10_000n < walletDollars
+              ? debt + 10_000n
               : walletDollars
             : undefined
           : limits?.free;
@@ -454,7 +472,9 @@ function ActionCard({
           : 'Reveal your numbers to see your limit'
         : verb === 'repay'
           ? debt !== undefined
-            ? `You owe ${dollars(debt)} and hold ${dollars(walletDollars)}`
+            ? debt === 0n
+              ? `You owe nothing, and hold ${dollars(walletDollars)}`
+              : `You owe ${exactDollars(debt)} with interest, and hold ${dollars(walletDollars)}`
             : 'Reveal your numbers to see what you owe'
           : limits
             ? `${amount(limits.free)} shares are free to withdraw`
@@ -468,16 +488,26 @@ function ActionCard({
     : null;
 
   // After a transaction the position has new ciphertext. Once it decrypts, compare with before: a request
-  // the market refused leaves the numbers as they were.
+  // the market refused moves nothing. (The stored debt still picks up interest, which is far smaller than
+  // any request, so "did the debt move by about what was asked" tells the two apart.)
   useEffect(() => {
     const w = watch.current;
     if (!w || !h || runner.busy) return;
     if (h.collateral === w.hc && h.debt === w.hd) return;
-    if (collateral === undefined || debt === undefined) return;
+    if (collateral === undefined || storedDebt === undefined) return;
     watch.current = null;
-    if (w.c === undefined || w.d === undefined) {
+    const debt = storedDebt;
+    const moved =
+      w.c === undefined || w.d === undefined
+        ? undefined
+        : w.verb === 'deposit' || w.verb === 'withdraw'
+          ? collateral !== w.c
+          : w.verb === 'borrow'
+            ? debt - w.d >= w.value / 2n
+            : debt < w.d;
+    if (moved === undefined) {
       setNote({ tone: 'good', text: `Confirmed. Collateral ${amount(collateral)} shares, debt ${dollars(debt)}.` });
-    } else if (w.c === collateral && w.d === debt) {
+    } else if (!moved) {
       setNote({
         tone: 'warn',
         text: `Nothing moved. The market refused this ${w.verb} quietly: the transaction succeeded, your position is unchanged, and nobody watching the chain can tell which happened.`,
@@ -485,12 +515,12 @@ function ActionCard({
     } else {
       setNote({ tone: 'good', text: `Done. Collateral ${amount(collateral)} shares, debt ${dollars(debt)}.` });
     }
-  }, [h, collateral, debt, runner.busy]);
+  }, [h, collateral, storedDebt, runner.busy]);
 
   const submit = () => {
     if (value === undefined || value === 0n || !h) return;
     setNote(null);
-    watch.current = { verb, c: collateral, d: debt, hc: h.collateral, hd: h.debt };
+    watch.current = { verb, value, c: collateral, d: storedDebt, hc: h.collateral, hd: h.debt };
     void runner.run(async (step) => {
       await actions[verb](step, value);
       setText('');
@@ -593,9 +623,20 @@ function WalletCard({
           Get 100 test shares
         </PillButton>
       </div>
+      <div className="mt-2">
+        <PillButton
+          tone="dark"
+          icon="plus"
+          full
+          disabled={runner.busy || !account.ready}
+          onClick={() => void runner.run((step) => actions.getDollars(step, 1000n * UNIT))}
+        >
+          Get 1,000 test dollars
+        </PillButton>
+      </div>
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
-        Mints 100 TSLAm test shares and wraps them into confidential ones. Minting is public; from the wrap on, amounts
-        are not.
+        Mints test tokens and wraps them into confidential ones. Minting is public; from the wrap on, amounts are not.
+        The dollars are for repaying a loan with its interest.
       </p>
       <Steps runner={runner} />
     </Panel>
@@ -671,13 +712,50 @@ function PublicCard({ account, address }: { account: AccountState; address: Addr
 // Lend
 // ----------------------------------------------------------------------------------------------------
 
-function LendTab({ account, own, actions }: { account: AccountState; own: OwnNumbers; actions: Actions }) {
+function LendTab({
+  account,
+  market,
+  own,
+  actions,
+}: {
+  account: AccountState;
+  market: MarketState;
+  own: OwnNumbers;
+  actions: Actions;
+}) {
   const [mode, setMode] = useState<'supply' | 'withdraw'>('supply');
   const [text, setText] = useState('');
+  const [note, setNote] = useState<Note>(null);
   const runner = useRunner();
+  const reader = useRunner();
   const h = account.ready ? account.handles : undefined;
-  const supplied = own.read(h?.supplied);
+  // What the lender put in as the contract stores it, and what it is worth now with interest.
+  const supplied = withInterest(
+    own.read(h?.supplied),
+    market.ready ? market.supplyIndex : undefined,
+    account.ready ? account.supplyIndex : undefined,
+  );
   const value = parseAmount(text);
+
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const wait = market.ready ? Math.max(0, Number(market.bandAskedAt) + Number(market.readingGap) - now) : 0;
+  const pending = market.ready ? market.pendingBand : undefined;
+  const everRead = market.ready && market.bandSettledAt > 0n;
+
+  const readPool = () => {
+    setNote(null);
+    void reader.run(async (step) => {
+      const band = await actions.readPool(step, pending);
+      setNote({
+        tone: 'good',
+        text: `${band} tenths of the pool are lent out. That one number is now public; nothing else about the pool is.`,
+      });
+    });
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -693,11 +771,49 @@ function LendTab({ account, own, actions }: { account: AccountState; own: OwnNum
         <p className="mt-8">
           <Sealed big own={own} handle={h?.supplied} value={supplied !== undefined ? dollars(supplied) : undefined} />
         </p>
-        <p className="mt-2 text-[13px] text-muted">confidential dollars supplied</p>
-        <p className="mt-8 max-w-[520px] rounded-2xl bg-panel-2 px-4 py-3 text-[13px] leading-relaxed text-muted">
-          Lenders earn no interest in this version. That is the next piece of work, and it is listed in the README under
-          what is not done.
+        <p className="mt-2 text-[13px] text-muted">
+          {supplied !== undefined && supplied > 0n
+            ? `${exactDollars(supplied)} with the interest earned so far`
+            : 'confidential dollars supplied'}
         </p>
+
+        <dl className="mt-8 grid gap-3 sm:grid-cols-3">
+          {[
+            { k: 'Borrowers pay', v: market.ready ? `${percent(market.borrowRateBps, 2)} a year` : '—' },
+            { k: 'Lenders earn', v: market.ready ? `${percent(market.supplyRateBps, 2)} a year` : '—' },
+            {
+              k: 'Pool lent out',
+              v: !market.ready ? '—' : everRead ? `${market.utilisationBand} tenths` : 'not read yet',
+            },
+          ].map((x) => (
+            <div key={x.k} className="rounded-2xl bg-bg px-4 py-4">
+              <dt className="eyebrow text-[10px] text-muted">{x.k}</dt>
+              <dd className="mt-2 font-display text-[22px] tracking-[-0.02em]">{x.v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-5 max-w-[620px] text-[13px] leading-relaxed text-muted">
+          Lenders are paid on the share of the pool that is lent out, and that share is encrypted. So the market reads
+          one number about itself under encryption: tenths lent out, rounded down. Only that number is decrypted in
+          public, at most once every{' '}
+          {market.ready ? `${Math.round(Number(market.readingGap) / 60)} minute(s)` : 'few minutes'} on this testnet.
+          Rounding down keeps what lenders are promised at or under what borrowers pay; a tenth of the interest stays in
+          the pool as a buffer.
+        </p>
+        <div className="mt-5 max-w-[340px]">
+          <PillButton
+            tone="dark"
+            icon="pulse"
+            full
+            busy={reader.busy}
+            disabled={!market.ready || (!pending && wait > 0)}
+            onClick={readPool}
+          >
+            {pending ? 'Settle the open reading' : wait > 0 ? `Read the pool again in ${wait}s` : 'Read the pool'}
+          </PillButton>
+        </div>
+        <Steps runner={reader} />
+        <Banner note={note} />
       </Panel>
       <Panel>
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-bg p-1">
@@ -1010,7 +1126,7 @@ function Workspace({ tab, address, items }: { tab: Tab; address: Address; items:
           </div>
         </div>
       )}
-      {tab === 'lend' && <LendTab account={account} own={own} actions={actions} />}
+      {tab === 'lend' && <LendTab account={account} market={market} own={own} actions={actions} />}
       {tab === 'watch' && <WatchTab market={market} actions={actions} me={address} />}
 
       <ActivityList items={items} />

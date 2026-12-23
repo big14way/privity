@@ -3,12 +3,12 @@
 export const deployment = {
   network: 'BNB Smart Chain testnet',
   chainId: 97,
-  market: '0x0523a88ad2652d528e7b37c77f917fc407eee6d3',
-  stock: '0x23678bf3e79620ccaf1f5a32c00e23265ebaa0e7',
-  stockUnderlying: '0x9159fc690a2fdd3e78074e8fc676e98327e1f664',
+  market: '0x935847901b9bc37078e75e745f9c77af4379c54d',
+  stock: '0xee98e2bba6b093eed92a256b687d2b9fbea2659a',
+  stockUnderlying: '0xe57c587257bd122588609b1e816194afec026ed9',
   dollar: '0xbD875FBC6048461f703691793049Da082CeF9e78',
   dollarUnderlying: '0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC',
-  priceSource: '0xa074389790e3955b5b6cc0ee780a19c7f6031b2b',
+  priceSource: '0x0637bd95899d5282bd1c6e8288f9b5823b64cd22',
   deployer: '0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94',
 } as const;
 
@@ -25,6 +25,17 @@ export const marketAbi = [
       { internalType: 'uint32', name: 'checkWindow_', type: 'uint32' },
       { internalType: 'uint256', name: 'checkBond_', type: 'uint256' },
       { internalType: 'uint256', name: 'keeperReward_', type: 'uint256' },
+      {
+        components: [
+          { internalType: 'uint16', name: 'borrowRateBps', type: 'uint16' },
+          { internalType: 'uint16', name: 'reserveBps', type: 'uint16' },
+          { internalType: 'uint32', name: 'readingGap', type: 'uint32' },
+          { internalType: 'uint32', name: 'readingLife', type: 'uint32' },
+        ],
+        internalType: 'struct PrivityMarket.Rates',
+        name: 'rates_',
+        type: 'tuple',
+      },
     ],
     stateMutability: 'nonpayable',
     type: 'constructor',
@@ -34,9 +45,11 @@ export const marketAbi = [
   { inputs: [], name: 'CheckStillOpen', type: 'error' },
   { inputs: [], name: 'InvalidKMSSignatures', type: 'error' },
   { inputs: [], name: 'NoOpenCheck', type: 'error' },
+  { inputs: [], name: 'NoOpenReading', type: 'error' },
   { inputs: [], name: 'NoPosition', type: 'error' },
   { inputs: [], name: 'PayoutFailed', type: 'error' },
   { inputs: [], name: 'PriceUnavailable', type: 'error' },
+  { inputs: [], name: 'ReadingTooSoon', type: 'error' },
   { inputs: [], name: 'Reentered', type: 'error' },
   {
     inputs: [
@@ -118,9 +131,28 @@ export const marketAbi = [
   },
   {
     anonymous: false,
+    inputs: [{ indexed: true, internalType: 'address', name: 'by', type: 'address' }],
+    name: 'UtilisationAsked',
+    type: 'event',
+  },
+  {
+    anonymous: false,
+    inputs: [{ indexed: false, internalType: 'uint8', name: 'band', type: 'uint8' }],
+    name: 'UtilisationRead',
+    type: 'event',
+  },
+  {
+    anonymous: false,
     inputs: [{ indexed: true, internalType: 'address', name: 'borrower', type: 'address' }],
     name: 'Withdrawn',
     type: 'event',
+  },
+  {
+    inputs: [],
+    name: 'BANDS',
+    outputs: [{ internalType: 'uint8', name: '', type: 'uint8' }],
+    stateMutability: 'view',
+    type: 'function',
   },
   {
     inputs: [],
@@ -137,6 +169,27 @@ export const marketAbi = [
     type: 'function',
   },
   {
+    inputs: [],
+    name: 'accruedAt',
+    outputs: [{ internalType: 'uint64', name: '', type: 'uint64' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'bandAskedAt',
+    outputs: [{ internalType: 'uint64', name: '', type: 'uint64' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'bandSettledAt',
+    outputs: [{ internalType: 'uint64', name: '', type: 'uint64' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
     inputs: [
       { internalType: 'externalEuint64', name: 'amount', type: 'bytes32' },
       { internalType: 'bytes', name: 'inputProof', type: 'bytes' },
@@ -144,6 +197,20 @@ export const marketAbi = [
     name: 'borrow',
     outputs: [],
     stateMutability: 'nonpayable',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'borrowIndex',
+    outputs: [{ internalType: 'uint128', name: '', type: 'uint128' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'borrowRateBps',
+    outputs: [{ internalType: 'uint16', name: '', type: 'uint16' }],
+    stateMutability: 'view',
     type: 'function',
   },
   {
@@ -185,6 +252,13 @@ export const marketAbi = [
     type: 'function',
   },
   {
+    inputs: [{ internalType: 'address', name: 'borrower', type: 'address' }],
+    name: 'debtIndexOf',
+    outputs: [{ internalType: 'uint128', name: '', type: 'uint128' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
     inputs: [
       { internalType: 'externalEuint64', name: 'amount', type: 'bytes32' },
       { internalType: 'bytes', name: 'inputProof', type: 'bytes' },
@@ -202,6 +276,16 @@ export const marketAbi = [
     type: 'function',
   },
   { inputs: [], name: 'fundKeeperPot', outputs: [], stateMutability: 'payable', type: 'function' },
+  {
+    inputs: [],
+    name: 'indicesNow',
+    outputs: [
+      { internalType: 'uint128', name: 'borrowNow', type: 'uint128' },
+      { internalType: 'uint128', name: 'supplyNow', type: 'uint128' },
+    ],
+    stateMutability: 'view',
+    type: 'function',
+  },
   {
     inputs: [],
     name: 'keeperPot',
@@ -274,6 +358,16 @@ export const marketAbi = [
     type: 'function',
   },
   {
+    inputs: [],
+    name: 'pendingReading',
+    outputs: [
+      { internalType: 'euint8', name: 'band', type: 'bytes32' },
+      { internalType: 'uint64', name: 'askedAt', type: 'uint64' },
+    ],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
     inputs: [{ internalType: 'address', name: 'borrower', type: 'address' }],
     name: 'positionOf',
     outputs: [
@@ -290,6 +384,21 @@ export const marketAbi = [
     stateMutability: 'view',
     type: 'function',
   },
+  { inputs: [], name: 'readUtilisation', outputs: [], stateMutability: 'nonpayable', type: 'function' },
+  {
+    inputs: [],
+    name: 'readingGap',
+    outputs: [{ internalType: 'uint32', name: '', type: 'uint32' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'readingLife',
+    outputs: [{ internalType: 'uint32', name: '', type: 'uint32' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
   {
     inputs: [
       { internalType: 'externalEuint64', name: 'amount', type: 'bytes32' },
@@ -301,12 +410,29 @@ export const marketAbi = [
     type: 'function',
   },
   {
+    inputs: [],
+    name: 'reserveBps',
+    outputs: [{ internalType: 'uint16', name: '', type: 'uint16' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
     inputs: [
       { internalType: 'address', name: 'borrower', type: 'address' },
       { internalType: 'bool', name: 'crossed', type: 'bool' },
       { internalType: 'bytes', name: 'decryptionProof', type: 'bytes' },
     ],
     name: 'resolveHealth',
+    outputs: [],
+    stateMutability: 'nonpayable',
+    type: 'function',
+  },
+  {
+    inputs: [
+      { internalType: 'uint8', name: 'band', type: 'uint8' },
+      { internalType: 'bytes', name: 'decryptionProof', type: 'bytes' },
+    ],
+    name: 'settleUtilisation',
     outputs: [],
     stateMutability: 'nonpayable',
     type: 'function',
@@ -333,6 +459,34 @@ export const marketAbi = [
     name: 'supply',
     outputs: [],
     stateMutability: 'nonpayable',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'supplyIndex',
+    outputs: [{ internalType: 'uint128', name: '', type: 'uint128' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [{ internalType: 'address', name: 'lender', type: 'address' }],
+    name: 'supplyIndexOf',
+    outputs: [{ internalType: 'uint128', name: '', type: 'uint128' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'supplyRateBps',
+    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [],
+    name: 'utilisationBand',
+    outputs: [{ internalType: 'uint8', name: '', type: 'uint8' }],
+    stateMutability: 'view',
     type: 'function',
   },
   {
@@ -942,58 +1096,58 @@ export const erc20Abi = [
 ] as const;
 
 export const testnetRun = {
-  ranAt: '2026-12-23T10:30:01.521Z',
-  totalSeconds: 206.535,
-  tbnbSpent: '0.002539',
+  ranAt: '2026-12-23T11:21:39.471Z',
+  totalSeconds: 233.058,
+  tbnbSpent: '0.002534',
   steps: [
     {
       step: 'deploy the test stock (an ordinary token anyone can mint)',
-      tx: '0xe002488b5412b496ec79084a8d14af3461888d8e7d0e554c0b9ac3a5aeaa9785',
+      tx: '0x83dd17f19ac30f887579a081ed2a34905557ff6c3291f3115278164c07cdc640',
       result: null,
     },
     {
       step: 'deploy its confidential wrapper',
-      tx: '0x06862e022efcc5c5e0250d875673618aed640864a02813c417fdd541df80005d',
+      tx: '0x661a11296026bfd76862a6bc3f0ea4496d8af4b5285ef3fb7148a4907047d183',
       result: null,
     },
     {
       step: 'deploy the testnet price source (a stand-in)',
-      tx: '0xe9eec83f55d95a40157cf4f30f7183ea5ff8b769af9ca2bcd77a0e7006d2ef5d',
+      tx: '0x8bfff5e7aa5c387935ef06708c7c304f4331b88fd4b1cd44e0d3cbc7de470aac',
       result: null,
     },
     {
       step: 'deploy the market',
-      tx: '0xeac6a3eb781cd19659f14be0b2546099824facc8dc076c5b85fef20976f230d7',
+      tx: '0x90460542ae1b4c7d322650e417d64f82cc891d851e9758edddb993c2dd0fab93',
       result: null,
     },
     {
       step: 'set the share price to $450',
-      tx: '0x12d851a135432a86869149e8fd065205f82b3bdee4cd81001b14c52eba7eff8b',
+      tx: '0x95213ddaf7166555ef79ba5dab8e4fbcc4f18d61159b990f16f62822f0a911ed',
       result: null,
     },
     {
-      step: 'lender wraps $20,000 into confidential dollars',
-      tx: '0x78029df26fc14d1568e2ce1f74a8a00c6e2c3b113ed30ed9f3369dcea78bf00a',
+      step: 'lender wraps $10,000 into confidential dollars',
+      tx: '0xf7ad871a16ca98d5ad5fee601d6918f31a12a9698e45b7f377fdc3d9a2cbc85e',
       result: null,
     },
     {
-      step: 'lender supplies $20,000 to the pool (encrypted)',
-      tx: '0x5a0be02b051e3ec7b4ca2aef350f27ed8a6ebeb995ba7440cbec7119ee89a8e1',
+      step: 'lender supplies $10,000 to the pool (encrypted)',
+      tx: '0x1a76f712621472f758132fb2f16425cd3ae7a9d767f0b73a7f17881ecf7707cf',
       result: null,
     },
     {
       step: 'borrower wraps 100 shares into confidential stock',
-      tx: '0x1693663c4ad5a96ee062c939ef46950a960da24177429db182ea9d63240f9681',
+      tx: '0xb307c0c4a58117ef116594a68a065e39e4ec57573ab1cfad5caa251b4c614453',
       result: null,
     },
     {
       step: 'deposit 10 shares as collateral (encrypted)',
-      tx: '0x675892bc37b90ec39cfd9fef615c5def4c4fe5068d6fe6be0bef9f71afe1ad21',
+      tx: '0x2ab42ab66664b6937595047e6bebb3a05b4ec7c78c45983a3dc0747201a057fd',
       result: null,
     },
     {
       step: 'borrow $2,000 (encrypted)',
-      tx: '0x5c8e7be4b5d31542f395b770bd48e6b44f50733889f3ef11124811b4a20a43be',
+      tx: '0x3c0f06e04b7d87aea232cc5e4f26a609c0a74b53a15fec3832c65fc9be8e32b2',
       result: null,
     },
     {
@@ -1018,7 +1172,7 @@ export const testnetRun = {
       result: {
         refused: true,
         reason:
-          'User 0x177dDf7084659F107E029699bFD19e71DB6d5553 is not authorized to decrypt handle 0xf8cadd15855b1d63711aa1c0004b87f2bbcb4762b5ff00000000000000610500!',
+          'User 0xcddf71E7A461929693650cDB7030E2cbB1e080cb is not authorized to decrypt handle 0x56f7148e4ec887acd29916c20005088d270a35357dff00000000000000610500!',
       },
     },
     {
@@ -1027,35 +1181,54 @@ export const testnetRun = {
       result: {
         refused: true,
         reason:
-          'User 0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94 is not authorized to decrypt handle 0xf8cadd15855b1d63711aa1c0004b87f2bbcb4762b5ff00000000000000610500!',
+          'User 0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94 is not authorized to decrypt handle 0x56f7148e4ec887acd29916c20005088d270a35357dff00000000000000610500!',
+      },
+    },
+    {
+      step: 'anyone asks how much of the pool is lent out',
+      tx: '0xba5046d81daac377a148f308220332f8b90032ec12a5bd6cd51df3aec6f76f61',
+      result: null,
+    },
+    {
+      step: 'settle the reading with the signed answer',
+      tx: '0x6cbbaa4bc2bea06bf2098699f3d0f62ec84dfca4e22f99f68179b216881b23f7',
+      result: null,
+    },
+    {
+      step: 'the one public number about the pool: tenths lent out, and what lenders earn on it',
+      tx: null,
+      result: {
+        tenthsLentOut: 2,
+        borrowRatePercent: 8,
+        supplyRatePercent: 1.44,
       },
     },
     {
       step: 'borrow $500 more, past the limit (encrypted)',
-      tx: '0x142e8df5d3e5f9e2c3d72feb7bc79b6bc58ffc27a085b87517bde36df7344fac',
+      tx: '0x5a6d77e0374b19c2a641e2923c4820c3b25e196a8ce9c83b81186feb6fc7b449',
       result: null,
     },
     {
-      step: 'position after the refused borrow',
+      step: 'position after the refused borrow: the same debt, plus interest since it was taken',
       tx: null,
       result: {
         collateralShares: 10,
-        debtDollars: 2000,
+        debtDollars: 2000.000177,
       },
     },
     {
       step: 'repay $500 (encrypted)',
-      tx: '0x2d357db8d09de9afb3837b9c145ee2714581a59de1d7b19e12d7211b70ca7ac6',
+      tx: '0xb59b69bc114782d2b24b844a13650b3def8c4c93b49dc0a6006a6377ecb06d56',
       result: null,
     },
     {
       step: 'borrow $500 again (encrypted)',
-      tx: '0x3a5f0fc79efa7da38b14a9ba7c166f2d149992979a20bf63001e154c63095d7d',
+      tx: '0x424db82c9793c24e60c62a4c28c73459d134199c89d242e1c843d18532e9da5d',
       result: null,
     },
     {
       step: 'withdraw 1 share of collateral (encrypted)',
-      tx: '0xfb8300d1481d700a84c5e51ba41e3edd1bcaabeafced0105324909b83aa6dda8',
+      tx: '0x709491df077b28ea694c733f31e7d3b997a1794a1b4d535f348300b4c24fc8e0',
       result: null,
     },
     {
@@ -1063,12 +1236,12 @@ export const testnetRun = {
       tx: null,
       result: {
         collateralShares: 9,
-        debtDollars: 2000,
+        debtDollars: 2000.000313,
       },
     },
     {
       step: 'health check at $450: a keeper stakes the bond and asks',
-      tx: '0x36e82c2aac99756e5054173db499cffac2e7a0009468d93d0ad4f9566b4fc351',
+      tx: '0x0b3dd583335fd0e6e3547af0b065efd6254ff49e0111620657c35af2360f7315',
       result: null,
     },
     {
@@ -1076,22 +1249,22 @@ export const testnetRun = {
       tx: null,
       result: {
         crossed: false,
-        handle: '0x0534daed27e475309c3e552c767f40ccddc47d87e2ff00000000000000610000',
+        handle: '0x4816680cebaa4db9700d9fced86589005157681d8fff00000000000000610000',
       },
     },
     {
       step: 'health check at $450: settle with the signed answer',
-      tx: '0x2765b34dbfbd01f800f9f1dc8aa82e1391f5466f011824dfa520ad8012774bc1',
+      tx: '0x1e4995b7772b872dc7d9aff83c20bf8acbf9683a77e69ee8a18646b47afb992a',
       result: null,
     },
     {
       step: 'the share price falls to $300',
-      tx: '0xc6f835ec882bba0d01b21672fd7431d55318af14915f7c06416e91d111801c39',
+      tx: '0x9b2b8b01f35ad5606d475c187c1404cbf9e1c79c7957eca8338d840aae2c6ebf',
       result: null,
     },
     {
       step: 'health check at $300: a keeper stakes the bond and asks',
-      tx: '0x2a201fda930b3c24e14828509ddc1f25947b38f56d4f55ca80bdebdfb08f01f8',
+      tx: '0x1879269456186a5b8b01bf00a0b6f89d95be5cf439252938288f18a2dbbd41a2',
       result: null,
     },
     {
@@ -1099,33 +1272,45 @@ export const testnetRun = {
       tx: null,
       result: {
         crossed: true,
-        handle: '0xe13b4e77c65203588f2e58151bf3277f409d8f4b5eff00000000000000610000',
+        handle: '0x09e29063f0360ae25c78f657a81a8168f86c24bdb3ff00000000000000610000',
       },
     },
     {
       step: 'health check at $300: settle with the signed answer',
-      tx: '0xcbe6ec8e8b0d2935eba5fcba025d9722d1d455ddcb501f85202b6952e6894b9a',
+      tx: '0x0ef1527ca9c6ffd6780a62c223321a06bc9578f4790a5bf6c9676548a5aed745',
       result: null,
     },
     {
       step: 'position after liquidation',
       tx: null,
       result: {
-        collateralShares: 2,
+        collateralShares: 1.999999,
         debtDollars: 0,
       },
     },
     {
-      step: 'withdraw the 2 shares that are left (encrypted)',
-      tx: '0x1d2fd5e898766ab1a430ded08864733984f808a94a81d98ef61a38ff21e849d2',
+      step: 'withdraw the shares that are left (encrypted)',
+      tx: '0x92f3ef3afeb13b1f5e4cb7b569fc631ceed94c0b6a81e38211ab28520a7b1e6e',
       result: null,
+    },
+    {
+      step: 'lender touches their balance (supplies $0, encrypted)',
+      tx: '0x604ba0e061e74583e8923f29fa3a5ec1e986bc092aa8b236862fe2758e16525a',
+      result: null,
+    },
+    {
+      step: 'lender reads their balance in the pool: what they put in, plus interest',
+      tx: null,
+      result: {
+        suppliedDollars: 10000.000543,
+      },
     },
     {
       step: 'pool owner reads the running totals of all liquidations',
       tx: null,
       result: {
-        seizedShares: 7,
-        writtenOffDollars: 2000,
+        seizedShares: 7.000001,
+        writtenOffDollars: 2000.000505,
       },
     },
   ],

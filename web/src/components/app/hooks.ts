@@ -49,11 +49,24 @@ export function useMarketState() {
       { ...market, functionName: 'keeperReward' },
       { ...market, functionName: 'checkWindow' },
       { ...market, functionName: 'keeperPot' },
+      { ...market, functionName: 'borrowRateBps' },
+      { ...market, functionName: 'supplyRateBps' },
+      { ...market, functionName: 'utilisationBand' },
+      { ...market, functionName: 'bandSettledAt' },
+      { ...market, functionName: 'bandAskedAt' },
+      { ...market, functionName: 'readingGap' },
+      { ...market, functionName: 'readingLife' },
+      { ...market, functionName: 'indicesNow' },
+      { ...market, functionName: 'pendingReading' },
     ],
     query: { refetchInterval: REFRESH },
   });
   if (!data) return { ready: false as const, refetch };
   const [[price, usable], basePrice, fallBps, fallUntil, maxLtv, liqLtv, penalty, bond, reward, window_, pot] = data;
+  const [, , , , , , , , , , , borrowRate, supplyRate, band, bandSettledAt, bandAskedAt, readingGap, readingLife] =
+    data;
+  const [borrowIndex, supplyIndex] = data[18];
+  const [pendingBand] = data[19];
   return {
     ready: true as const,
     refetch,
@@ -69,6 +82,18 @@ export function useMarketState() {
     keeperReward: reward,
     checkWindow: BigInt(window_),
     keeperPot: pot,
+    borrowRateBps: BigInt(borrowRate),
+    supplyRateBps: supplyRate,
+    /** Tenths of the pool lent out at the last public reading, and when that reading was settled. */
+    utilisationBand: band,
+    bandSettledAt,
+    bandAskedAt,
+    readingGap: BigInt(readingGap),
+    readingLife: BigInt(readingLife),
+    /** Both interest indices as of the latest block. */
+    borrowIndex,
+    supplyIndex,
+    pendingBand: isZeroHandle(pendingBand) ? undefined : pendingBand,
   };
 }
 export type MarketState = ReturnType<typeof useMarketState>;
@@ -87,6 +112,8 @@ export function useAccountState(address?: Address) {
       { ...dollar, functionName: 'isOperator', args: [who, MARKET] },
       { address: STOCK_UNDERLYING, abi: erc20Abi, functionName: 'balanceOf', args: [who] },
       { ...market, functionName: 'openCheck', args: [who] },
+      { ...market, functionName: 'debtIndexOf', args: [who] },
+      { ...market, functionName: 'supplyIndexOf', args: [who] },
     ],
     query: { enabled: !!address, refetchInterval: REFRESH },
   });
@@ -94,6 +121,8 @@ export function useAccountState(address?: Address) {
 
   if (!address || !data) return { ready: false as const, refetch };
   const [[collateral, debt], supplied, shares, dollars, stockOperator, dollarOperator, plainShares, check] = data;
+  const debtIndex = data[8];
+  const supplyIndex = data[9];
   return {
     ready: true as const,
     refetch,
@@ -102,6 +131,9 @@ export function useAccountState(address?: Address) {
     stockOperator,
     dollarOperator,
     plainShares,
+    /** The interest index each stored amount stands at. Stored amount x index now / this = amount now. */
+    debtIndex,
+    supplyIndex,
     coin: coin.data?.value,
     openCheck: isZeroHandle(check[0])
       ? undefined
@@ -202,6 +234,7 @@ function reason(error: unknown): string {
   if (/CheckStillOpen/.test(text)) return 'A health check on this loan is already open. Settle it or wait 10 minutes.';
   if (/NoPosition/.test(text)) return 'This address has no loan in the market.';
   if (/CheckExpired/.test(text)) return 'That health check expired before it was settled.';
+  if (/ReadingTooSoon/.test(text)) return 'The pool was read a moment ago. Try again in a minute.';
   return text.split('\n')[0].slice(0, 220);
 }
 
@@ -351,6 +384,65 @@ export function useActions(account: AccountState, marketState: MarketState) {
       async withdraw(step: StepFn, value: bigint) {
         const args = await sealed(step, value);
         await send(step, 'Withdrawing collateral', marketCall('withdraw', args));
+      },
+
+      /** Mint test dollars and wrap them into Zama's confidential dollar, for paying interest. */
+      async getDollars(step: StepFn, value: bigint) {
+        await send(step, 'Minting test dollars', {
+          address: DOLLAR_UNDERLYING,
+          abi: erc20Abi,
+          functionName: 'mint',
+          args: [me, value],
+        });
+        await send(step, 'Approving the confidential wrapper', {
+          address: DOLLAR_UNDERLYING,
+          abi: erc20Abi,
+          functionName: 'approve',
+          args: [DOLLAR, value],
+        });
+        await send(step, 'Wrapping them into confidential dollars', {
+          address: DOLLAR,
+          abi: wrapperAbi,
+          functionName: 'wrap',
+          args: [me, value],
+        });
+      },
+
+      /**
+       * Ask how much of the pool is lent out: the market works out one number from 0 to 10 under encryption,
+       * it is decrypted in public, and the signed answer sets what lenders earn.
+       */
+      async readPool(step: StepFn, pending?: Hex): Promise<number> {
+        let handle = pending;
+        if (!handle) {
+          await send(step, 'Asking how much of the pool is lent out', marketCall('readUtilisation', []));
+          const reading = await client!.readContract({
+            address: MARKET,
+            abi: marketAbi,
+            functionName: 'pendingReading',
+          });
+          handle = reading[0];
+        }
+        const answer = await step('Decrypting the one public number', async () => {
+          for (let i = 0; ; i++) {
+            try {
+              const r = (await decryptPublic.mutateAsync([handle!] as never)) as unknown as {
+                clearValues: Record<string, unknown>;
+                decryptionProof: Hex;
+              };
+              return { band: Number(r.clearValues[handle!]), proof: r.decryptionProof };
+            } catch (e) {
+              if (i >= 12) throw e;
+              await wait(4_000);
+            }
+          }
+        });
+        await send(
+          step,
+          `Settling: ${answer.band} tenths of the pool are lent out`,
+          marketCall('settleUtilisation', [answer.band, answer.proof]),
+        );
+        return answer.band;
       },
 
       /** Mint test dollars, wrap them into Zama's confidential dollar and put them in the pool. */

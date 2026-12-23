@@ -22,7 +22,11 @@ const loanSteps = [
   {
     title: 'Borrow against it, privately.',
     body: 'Ask for dollars. The contract works out your limit on the encrypted numbers and pays out confidential dollars, up to half the value of your stock.',
-    points: ['Limit checked under encryption', 'Too much? It lends nothing, quietly', 'Repay any part, any time'],
+    points: [
+      'Limit checked under encryption',
+      'Too much? It lends nothing, quietly',
+      '8% a year, repay any part any time',
+    ],
   },
   {
     title: 'Liquidated only when it is true.',
@@ -170,7 +174,7 @@ const actions: { icon: IconName; tags: string; title: string; body: string; labe
     title: 'Borrow',
     body: 'Take confidential dollars up to 50% of your collateral value. The comparison runs on ciphertext.',
     label: 'Encrypted compute',
-    value: '2.67M of 20M',
+    value: '5.08M of 20M',
   },
   {
     icon: 'repay',
@@ -178,7 +182,7 @@ const actions: { icon: IconName; tags: string; title: string; body: string; labe
     title: 'Repay',
     body: 'Pay back part or all of the debt. Send more than you owe and only the debt is taken.',
     label: 'Encrypted compute',
-    value: '0.97M of 20M',
+    value: '3.37M of 20M',
   },
   {
     icon: 'withdraw',
@@ -186,13 +190,13 @@ const actions: { icon: IconName; tags: string; title: string; body: string; labe
     title: 'Withdraw',
     body: 'Take shares back out, as long as what stays still covers the loan. With no debt, everything is yours to take.',
     label: 'Encrypted compute',
-    value: '2.75M of 20M',
+    value: '4.99M of 20M',
   },
   {
     icon: 'pool',
     tags: 'Lender · Encrypted input',
     title: 'Supply',
-    body: 'Lenders put confidential dollars into the pool that borrowers draw on, and take them back out the same way.',
+    body: 'Lenders put confidential dollars into the pool that borrowers draw on, earn interest on the lent-out share, and take it all back out the same way.',
     label: 'Token',
     value: 'Zama cUSDC test dollar',
   },
@@ -259,7 +263,11 @@ const guards: { icon: IconName; title: string; body: string }[] = [
   { icon: 'ghost', title: 'Quiet refusals', body: 'An over-limit request moves zero. It does not revert and tell.' },
   { icon: 'bit', title: 'One-bit health checks', body: 'Over the limit or not. Nothing else is decrypted.' },
   { icon: 'bond', title: 'Bonded questions', body: 'Each check costs a bond, lost when the loan is healthy.' },
-  { icon: 'sum', title: 'Totals for the owner', body: 'The pool owner reads sums of liquidations, not single loans.' },
+  {
+    icon: 'sum',
+    title: 'One number about the pool',
+    body: 'Tenths lent out, rounded down. It sets what lenders earn.',
+  },
 ];
 
 function Layers() {
@@ -304,8 +312,8 @@ export function Privacy() {
       <Reveal>
         <Eyebrow>03 — Confidentiality</Eyebrow>
         <h2 className="h2 mt-5 max-w-[820px]">
-          Six ways the loan stays yours,
-          <br className="hidden sm:block" /> and one bit that does not.
+          Four ways the loan stays yours,
+          <br className="hidden sm:block" /> and the two things that are public.
         </h2>
         <p className="lead mt-5 max-w-[520px]">
           Privacy is not a setting here. It is how the contract is written, down to what it refuses to say when a
@@ -326,7 +334,7 @@ export function Privacy() {
           <Layers />
           <span className="eyebrow inline-flex items-center gap-2 rounded-full bg-panel px-3.5 py-2.5 text-[11px] text-muted shadow-[inset_0_0_0_1px_var(--line)]">
             <span className="pulse h-1.5 w-1.5 rounded-full bg-accent" />
-            Position sealed · one bit public
+            Position sealed · one bit a check · one number a pool
           </span>
         </div>
       </Reveal>
@@ -339,7 +347,7 @@ export function Privacy() {
 // ----------------------------------------------------------------------------------------------------
 
 const measured = [
-  { figure: '4.58', unit: 'M', label: 'Compute units for a liquidation, the heaviest call. The limit is 20M.' },
+  { figure: '6.07', unit: 'M', label: 'Compute units for the heaviest call, reading the pool. The limit is 20M.' },
   {
     figure: String(Math.round(testnetRun.totalSeconds)),
     unit: 's',
@@ -350,7 +358,11 @@ const measured = [
     unit: ' tBNB',
     label: 'Gas for that whole run, four contract deploys included.',
   },
-  { figure: '18', unit: '/18', label: 'Contract tests passing, liquidation edge cases included.' },
+  {
+    figure: '25',
+    unit: '/25',
+    label: 'Contract tests passing: liquidations, interest and forged answers included.',
+  },
 ];
 
 export function Measured() {
@@ -421,13 +433,18 @@ export function Stack() {
 // 05  Proof: the recorded run
 // ----------------------------------------------------------------------------------------------------
 
+/** Dollars to as many places as the run recorded, so a few minutes of interest stay visible. */
+const money = (value: unknown) => `$${Number(value).toLocaleString('en-US', { maximumFractionDigits: 6 })}`;
+
 function describe(result: unknown): string | null {
   if (!result || typeof result !== 'object') return null;
   const r = result as Record<string, unknown>;
   if (r.refused) return 'Refused: not authorized to decrypt.';
   if ('crossed' in r) return r.crossed ? 'Answer: over the limit.' : 'Answer: not over the limit.';
-  if ('collateralShares' in r)
-    return `${String(r.collateralShares)} shares, $${Number(r.debtDollars).toLocaleString('en-US')} owed.`;
+  if ('collateralShares' in r) return `${String(r.collateralShares)} shares, ${money(r.debtDollars)} owed.`;
+  if ('tenthsLentOut' in r)
+    return `${String(r.tenthsLentOut)} tenths lent out. Borrowers pay ${String(r.borrowRatePercent)}%, lenders earn ${String(r.supplyRatePercent)}%.`;
+  if ('suppliedDollars' in r) return `${money(r.suppliedDollars)} in the pool, interest included.`;
   if ('confidentialShares' in r)
     return `${String(r.confidentialShares)} shares and $${Number(r.confidentialDollars).toLocaleString('en-US')} in the wallet.`;
   if ('seizedShares' in r)
@@ -497,13 +514,14 @@ export function Proof() {
 const roles = [
   {
     name: 'Lender',
-    figure: '0%',
-    per: 'interest in this version',
-    blurb: 'Supply confidential dollars to the pool. Interest for lenders is not built yet, and we say so.',
+    figure: '90%',
+    per: 'of the interest, at most, to lenders',
+    blurb:
+      'Supply confidential dollars to the pool and earn on the share of it that is lent out. The rest of the interest stays in the pool as a buffer.',
     points: [
       'Supply and withdraw, both encrypted',
       'Your share of the pool is ciphertext',
-      'Loans are over-collateralised 2 to 1',
+      'One public number about the pool: tenths lent out',
     ],
     cta: 'Supply test dollars',
     hot: false,
@@ -622,8 +640,12 @@ const questions = [
     a: 'Nothing moves. A revert would tell the world that your request was over your limit, so the contract lends zero instead. The app decrypts your position afterwards and shows you that it did not change.',
   },
   {
+    q: 'How are lenders paid if the pool is encrypted?',
+    a: 'Borrowers pay a public rate, 8% a year on this testnet, through a public index, so each encrypted debt grows without being revealed. What lenders can be paid depends on how much of the pool is lent out, which is encrypted. So the market reads one number about itself under encryption, tenths lent out rounded down, and only that number is decrypted in public. Rounding down keeps the promise to lenders at or under what borrowers pay, and a tenth of the interest stays in the pool as a buffer.',
+  },
+  {
     q: 'What would have to change for mainnet?',
-    a: 'A signed stock price feed in place of the stand-in, interest for lenders, and a sale route for seized shares. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
+    a: 'A signed stock price feed in place of the stand-in, a sale route for seized shares, and a longer wait between readings of the pool. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
   },
 ];
 

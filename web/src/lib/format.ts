@@ -41,6 +41,20 @@ export function parseAmount(text: string): bigint | undefined {
   }
 }
 
+/** A stored amount brought up to date with interest: amount x index now / index it was stored at. */
+export function withInterest(stored: bigint | undefined, indexNow: bigint | undefined, indexThen: bigint | undefined) {
+  if (stored === undefined) return undefined;
+  if (!indexNow || !indexThen || indexNow <= indexThen) return stored;
+  return (stored * indexNow) / indexThen;
+}
+
+/** Dollars to six places, for watching interest arrive. */
+export function exactDollars(value: bigint | undefined): string {
+  if (value === undefined) return '—';
+  const n = Number(formatUnits(value, 6));
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 6 });
+}
+
 export const short = (hex: string, lead = 6, tail = 4) => `${hex.slice(0, lead)}…${hex.slice(-tail)}`;
 
 /** Dollar value of `shares` at `price`, in dollar units (6 decimals). */
