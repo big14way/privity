@@ -58,6 +58,8 @@ export function useMarketState() {
       { ...market, functionName: 'readingLife' },
       { ...market, functionName: 'indicesNow' },
       { ...market, functionName: 'pendingReading' },
+      { ...market, functionName: 'salePrice' },
+      { ...market, functionName: 'saleDiscountBps' },
     ],
     query: { refetchInterval: REFRESH },
   });
@@ -67,6 +69,7 @@ export function useMarketState() {
     data;
   const [borrowIndex, supplyIndex] = data[18];
   const [pendingBand] = data[19];
+  const [salePrice] = data[20];
   return {
     ready: true as const,
     refetch,
@@ -94,6 +97,9 @@ export function useMarketState() {
     borrowIndex,
     supplyIndex,
     pendingBand: isZeroHandle(pendingBand) ? undefined : pendingBand,
+    /** What one seized share costs now: the price less the discount. */
+    salePrice,
+    saleDiscountBps: BigInt(data[21]),
   };
 }
 export type MarketState = ReturnType<typeof useMarketState>;
@@ -234,6 +240,7 @@ function reason(error: unknown): string {
   if (/CheckStillOpen/.test(text)) return 'A health check on this loan is already open. Settle it or wait 10 minutes.';
   if (/NoPosition/.test(text)) return 'This address has no loan in the market.';
   if (/CheckExpired/.test(text)) return 'That health check expired before it was settled.';
+  if (/ERC7984UnauthorizedSpender/.test(text)) return 'The market is not allowed to move your confidential tokens yet.';
   if (/ReadingTooSoon/.test(text)) return 'The pool was read a moment ago. Try again in a minute.';
   return text.split('\n')[0].slice(0, 220);
 }
@@ -473,6 +480,13 @@ export function useActions(account: AccountState, marketState: MarketState) {
       async withdrawSupply(step: StepFn, value: bigint) {
         const args = await sealed(step, value);
         await send(step, 'Withdrawing from the pool', marketCall('withdrawSupply', args));
+      },
+
+      /** Buy shares that liquidations took. The market sends what is for sale, up to `shares`. */
+      async buySeized(step: StepFn, shares: bigint) {
+        if (account.ready && !account.dollarOperator) await allow(step, DOLLAR, 'confidential dollars');
+        const args = await sealed(step, shares);
+        await send(step, 'Buying seized shares', marketCall('buySeized', args));
       },
 
       /** Stake the bond, read the one public bit, and settle with the signed answer. */

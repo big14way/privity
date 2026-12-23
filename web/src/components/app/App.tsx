@@ -873,7 +873,143 @@ function LendTab({
 // Keep watch
 // ----------------------------------------------------------------------------------------------------
 
-function WatchTab({ market, actions, me }: { market: MarketState; actions: Actions; me: Address }) {
+/** Buy what liquidations took, at a discount, with dollars that go to the pool. */
+function SaleCard({
+  market,
+  account,
+  own,
+  actions,
+}: {
+  market: MarketState;
+  account: AccountState;
+  own: OwnNumbers;
+  actions: Actions;
+}) {
+  const [text, setText] = useState('');
+  const [note, setNote] = useState<Note>(null);
+  const runner = useRunner();
+  const watch = useRef<{ s?: bigint; d?: bigint; hs: Hex; hd: Hex } | null>(null);
+  const h = account.ready ? account.handles : undefined;
+  const shares = own.read(h?.shares);
+  const cash = own.read(h?.dollars);
+  const value = parseAmount(text);
+  const each = market.ready ? market.salePrice : undefined;
+  const cost = value !== undefined && each !== undefined ? (value * each + 99_999_999n) / 100_000_000n : undefined;
+
+  // How many shares are for sale is encrypted, so the only way to know what a purchase did is to compare
+  // the buyer's own balances before and after.
+  useEffect(() => {
+    const w = watch.current;
+    if (!w || !h || runner.busy) return;
+    if (h.shares === w.hs || h.dollars === w.hd) return;
+    if (shares === undefined || cash === undefined) return;
+    watch.current = null;
+    if (w.s === undefined || w.d === undefined) {
+      setNote({ tone: 'good', text: `Confirmed. You now hold ${amount(shares)} shares and ${dollars(cash)}.` });
+    } else if (shares > w.s) {
+      setNote({
+        tone: 'good',
+        text: `You bought ${amount(shares - w.s)} shares for ${dollars(w.d - cash)}. The dollars went to the pool.`,
+      });
+    } else {
+      setNote({
+        tone: 'warn',
+        text: 'Nothing moved. Either nothing is for sale right now, or your dollars do not cover the price. On-chain the transaction looks the same either way.',
+      });
+    }
+  }, [h, shares, cash, runner.busy]);
+
+  const buy = () => {
+    if (value === undefined || value === 0n || !h) return;
+    setNote(null);
+    watch.current = { s: shares, d: cash, hs: h.shares, hd: h.dollars };
+    void runner.run(async (step) => {
+      await actions.buySeized(step, value);
+      setText('');
+    });
+  };
+
+  return (
+    <Panel className="lg:col-span-2">
+      <div className="grid gap-8 lg:grid-cols-2">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Eyebrow tone="muted">Buy seized shares</Eyebrow>
+            {!own.revealed && (
+              <PillButton icon="eye" onClick={() => void own.reveal()} busy={own.revealing}>
+                Reveal my numbers
+              </PillButton>
+            )}
+          </div>
+          <p className="mt-6 text-[14px] leading-relaxed text-muted">
+            A liquidation leaves the market holding shares where the pool held a loan. Anyone can buy them with
+            confidential dollars at {market.ready ? percent(market.saleDiscountBps) : '3%'} under the price, and the
+            dollars go to the pool for lenders. How many are for sale is encrypted: ask for an amount and you get that,
+            or all there is, and pay for what you get.
+          </p>
+          <dl className="mt-6 grid grid-cols-3 gap-3 text-[13px]">
+            {[
+              { k: 'Sale price', v: each !== undefined ? showPrice(each) : '—' },
+              { k: 'Under the price', v: market.ready ? percent(market.saleDiscountBps) : '—' },
+              { k: 'You hold', v: cash !== undefined ? dollars(cash) : 'sealed' },
+            ].map((x) => (
+              <div key={x.k} className="rounded-2xl bg-bg px-3 py-3">
+                <dt className="eyebrow text-[10px] text-muted">{x.k}</dt>
+                <dd className="mt-1.5 font-mono">{x.v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div>
+          <AmountField value={text} onChange={setText} unit="TSLAm" disabled={runner.busy} />
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
+            {cost !== undefined && value !== undefined && value > 0n
+              ? `${amount(value)} shares would cost ${dollars(cost)}${cash !== undefined && cost > cash ? ', more than you hold: if that many are for sale, nothing will move' : ''}.`
+              : 'Shares you want, at most. You pay only for what you get.'}
+          </p>
+          <div className="mt-5">
+            <PillButton
+              full
+              icon="bond"
+              busy={runner.busy}
+              disabled={value === undefined || value === 0n || !account.ready || !market.ready}
+              onClick={buy}
+            >
+              Buy seized shares
+            </PillButton>
+          </div>
+          <div className="mt-2">
+            <PillButton
+              tone="dark"
+              icon="plus"
+              full
+              disabled={runner.busy || !account.ready}
+              onClick={() => void runner.run((step) => actions.getDollars(step, 1000n * UNIT))}
+            >
+              Get 1,000 test dollars
+            </PillButton>
+          </div>
+          <Steps runner={runner} />
+          <Banner note={note} />
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function WatchTab({
+  market,
+  account,
+  own,
+  actions,
+  me,
+}: {
+  market: MarketState;
+  account: AccountState;
+  own: OwnNumbers;
+  actions: Actions;
+  me: Address;
+}) {
   const [target, setTarget] = useState<string>(me);
   const [note, setNote] = useState<Note>(null);
   const priceRunner = useRunner();
@@ -900,7 +1036,7 @@ function WatchTab({ market, actions, me }: { market: MarketState; actions: Actio
         crossed
           ? {
               tone: 'good',
-              text: 'Over the limit. The loan was liquidated: shares covering the debt plus the penalty were taken, the rest stays with the borrower, and your bond came back with the reward.',
+              text: 'Over the limit. The loan was liquidated: shares covering the debt plus the penalty were taken and are now for sale below, the rest stays with the borrower, and your bond came back with the reward.',
             }
           : {
               tone: 'warn',
@@ -1013,6 +1149,8 @@ function WatchTab({ market, actions, me }: { market: MarketState; actions: Actio
         <Steps runner={checkRunner} />
         <Banner note={note} />
       </Panel>
+
+      <SaleCard market={market} account={account} own={own} actions={actions} />
     </div>
   );
 }
@@ -1127,7 +1265,7 @@ function Workspace({ tab, address, items }: { tab: Tab; address: Address; items:
         </div>
       )}
       {tab === 'lend' && <LendTab account={account} market={market} own={own} actions={actions} />}
-      {tab === 'watch' && <WatchTab market={market} actions={actions} me={address} />}
+      {tab === 'watch' && <WatchTab market={market} account={account} own={own} actions={actions} me={address} />}
 
       <ActivityList items={items} />
 

@@ -359,9 +359,9 @@ const measured = [
     label: 'Gas for that whole run, four contract deploys included.',
   },
   {
-    figure: '25',
-    unit: '/25',
-    label: 'Contract tests passing: liquidations, interest and forged answers included.',
+    figure: '29',
+    unit: '/29',
+    label: 'Contract tests passing: liquidations, interest, sales and forged answers included.',
   },
 ];
 
@@ -444,6 +444,11 @@ function describe(result: unknown): string | null {
   if ('collateralShares' in r) return `${String(r.collateralShares)} shares, ${money(r.debtDollars)} owed.`;
   if ('tenthsLentOut' in r)
     return `${String(r.tenthsLentOut)} tenths lent out. Borrowers pay ${String(r.borrowRatePercent)}%, lenders earn ${String(r.supplyRatePercent)}%.`;
+  if ('sharesBought' in r)
+    return `${String(r.sharesBought)} shares bought for ${money(r.dollarsPaid)}, at $${String(r.pricePerShare)} each.`;
+  if ('sharesStillForSale' in r)
+    return `${String(r.sharesStillForSale)} shares left for sale, ${money(r.saleProceedsDollars)} brought in.`;
+  if ('withdrawnDollars' in r) return `${money(r.withdrawnDollars)} withdrawn, ${money(r.suppliedDollars)} left in.`;
   if ('suppliedDollars' in r) return `${money(r.suppliedDollars)} in the pool, interest included.`;
   if ('confidentialShares' in r)
     return `${String(r.confidentialShares)} shares and $${Number(r.confidentialDollars).toLocaleString('en-US')} in the wallet.`;
@@ -544,11 +549,12 @@ const roles = [
     name: 'Keeper',
     figure: '0.0005',
     per: 'tBNB bond per check',
-    blurb: 'Watch the price. Ask about any loan. Be paid when your question finds one over its limit.',
+    blurb:
+      'Watch the price. Ask about any loan. Be paid when your question finds one over its limit, then buy what the liquidation took.',
     points: [
       'Bond back plus a reward on a true check',
       'Bond kept by the market on a false one',
-      'Ten minutes to settle the answer',
+      'Seized shares sold 3% under the price',
     ],
     cta: 'Check a loan',
     hot: false,
@@ -644,8 +650,12 @@ const questions = [
     a: 'Borrowers pay a public rate, 8% a year on this testnet, through a public index, so each encrypted debt grows without being revealed. What lenders can be paid depends on how much of the pool is lent out, which is encrypted. So the market reads one number about itself under encryption, tenths lent out rounded down, and only that number is decrypted in public. Rounding down keeps the promise to lenders at or under what borrowers pay, and a tenth of the interest stays in the pool as a buffer.',
   },
   {
+    q: 'What happens to the shares a liquidation takes?',
+    a: 'They are for sale. Anyone can buy them with confidential dollars at 3% under the current price, and the dollars go to the pool. The penalty is 5%, so at an unchanged price a sale brings in more than the debt that was written off, and lenders can be paid in full. Only the buyer learns how many shares they bought.',
+  },
+  {
     q: 'What would have to change for mainnet?',
-    a: 'A signed stock price feed in place of the stand-in, a sale route for seized shares, and a longer wait between readings of the pool. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
+    a: 'A signed stock price feed in place of the stand-in, a borrow rate that moves with demand, and a longer wait between readings of the pool. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
   },
 ];
 
