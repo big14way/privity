@@ -172,7 +172,7 @@ function Chip({
 const stats = [
   { figure: '0', label: 'Position amounts in public state or events' },
   { figure: '1 bit', label: 'All a health check ever reveals' },
-  { figure: '50%', label: 'Most you can borrow against your stock' },
+  { figure: '60%', label: 'Most you can borrow against your stock' },
   { figure: String(testnetRun.steps.length), label: 'Steps in the loan recorded on BNB testnet' },
 ];
 

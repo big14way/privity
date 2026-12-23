@@ -51,6 +51,12 @@ type Note = { tone: 'good' | 'warn' | 'bad'; text: string } | null;
 // Small pieces
 // ----------------------------------------------------------------------------------------------------
 
+/** "a minute", "every 5 minutes": how often the pool may be read. */
+function everyMinutes(seconds: bigint): string {
+  const minutes = Math.max(1, Math.round(Number(seconds) / 60));
+  return minutes === 1 ? 'a minute' : `every ${String(minutes)} minutes`;
+}
+
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <section className={`card ${className}`}>{children}</section>;
 }
@@ -313,7 +319,7 @@ function PositionCard({ account, market, own }: { account: AccountState; market:
             />
           </p>
           <p className="mt-2 text-[13px] text-muted">
-            {known ? `TSLAm · worth ${dollars(valueOf(collateral, sharePrice))}` : 'TSLAm shares'}
+            {known ? `TSLAB · worth ${dollars(valueOf(collateral, sharePrice))}` : 'TSLAB shares'}
           </p>
         </div>
         <div>
@@ -373,8 +379,8 @@ function PositionCard({ account, market, own }: { account: AccountState; market:
         </div>
         {market.ready && (
           <p className="mt-3 text-[12px] text-muted">
-            Borrow up to {percent(market.maxLtvBps)} · liquidated past {percent(market.liquidationLtvBps)} · penalty{' '}
-            {percent(market.penaltyBps)}
+            US market {market.marketOpen ? 'open' : 'closed'}: borrow up to {percent(market.maxLtvBps)} · liquidated
+            past {percent(market.liquidationLtvBps)} · penalty {percent(market.penaltyBps)}
           </p>
         )}
       </div>
@@ -398,10 +404,10 @@ function PositionCard({ account, market, own }: { account: AccountState; market:
 
 type Verb = 'deposit' | 'borrow' | 'repay' | 'withdraw';
 const verbs: { id: Verb; label: string; icon: IconName; unit: string; cta: string }[] = [
-  { id: 'deposit', label: 'Deposit', icon: 'deposit', unit: 'TSLAm', cta: 'Deposit collateral' },
+  { id: 'deposit', label: 'Deposit', icon: 'deposit', unit: 'TSLAB', cta: 'Deposit collateral' },
   { id: 'borrow', label: 'Borrow', icon: 'borrow', unit: 'USD', cta: 'Borrow dollars' },
   { id: 'repay', label: 'Repay', icon: 'repay', unit: 'USD', cta: 'Repay debt' },
-  { id: 'withdraw', label: 'Withdraw', icon: 'withdraw', unit: 'TSLAm', cta: 'Withdraw collateral' },
+  { id: 'withdraw', label: 'Withdraw', icon: 'withdraw', unit: 'TSLAB', cta: 'Withdraw collateral' },
 ];
 
 function ActionCard({
@@ -596,7 +602,7 @@ function WalletCard({
         <div className="flex items-center justify-between py-3.5">
           <dt className="text-[14px] text-muted">Confidential shares</dt>
           <dd>
-            <Sealed own={own} handle={h?.shares} value={shares !== undefined ? `${amount(shares)} TSLAm` : undefined} />
+            <Sealed own={own} handle={h?.shares} value={shares !== undefined ? `${amount(shares)} TSLAB` : undefined} />
           </dd>
         </div>
         <div className="flex items-center justify-between py-3.5">
@@ -637,8 +643,8 @@ function WalletCard({
         </PillButton>
       </div>
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
-        Mints test tokens and wraps them into confidential ones. Minting is public; from the wrap on, amounts are not.
-        The dollars are for repaying a loan with its interest.
+        Takes test shares from Venus’s faucet, or mints test dollars, and wraps them into confidential ones. That part
+        is public; from the wrap on, amounts are not. The dollars are for repaying a loan with its interest.
       </p>
       <Steps runner={runner} />
     </Panel>
@@ -797,10 +803,10 @@ function LendTab({
         <p className="mt-5 max-w-[620px] text-[13px] leading-relaxed text-muted">
           Lenders are paid on the share of the pool that is lent out, and that share is encrypted. So the market reads
           one number about itself under encryption: tenths lent out, rounded down. Only that number is decrypted in
-          public, at most once every{' '}
-          {market.ready ? `${Math.round(Number(market.readingGap) / 60)} minute(s)` : 'few minutes'} on this testnet.
+          public, at most once {market.ready ? everyMinutes(market.readingGap) : 'every few minutes'} on this testnet.
           Rounding down keeps what lenders are promised at or under what borrowers pay; a tenth of the interest stays in
-          the pool as a buffer.
+          the pool as a buffer. The same number sets what borrowers pay: the more of the pool is lent out, the higher
+          the rate.
         </p>
         <div className="mt-5 max-w-[340px]">
           <PillButton
@@ -963,7 +969,7 @@ function SaleCard({
           </dl>
         </div>
         <div>
-          <AmountField value={text} onChange={setText} unit="TSLAm" disabled={runner.busy} />
+          <AmountField value={text} onChange={setText} unit="TSLAB" disabled={runner.busy} />
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
             {cost !== undefined && value !== undefined && value > 0n
               ? `${amount(value)} shares would cost ${dollars(cost)}${cash !== undefined && cost > cash ? ', more than you hold: if that many are for sale, nothing will move' : ''}.`
@@ -1053,8 +1059,8 @@ function WatchTab({
       <Panel>
         <div className="flex items-center justify-between">
           <Eyebrow tone="muted">Share price</Eyebrow>
-          <span className="eyebrow rounded-full bg-warn/10 px-3 py-2 text-[11px] text-warn">
-            Stand-in, not an oracle
+          <span className="eyebrow rounded-full bg-accent/10 px-3 py-2 text-[11px] text-accent">
+            From Venus’s testnet oracle
           </span>
         </div>
         <p className="mt-8 font-display text-[56px] font-semibold leading-none tracking-[-0.04em]">
@@ -1063,14 +1069,15 @@ function WatchTab({
         <p className="mt-3 text-[14px] text-muted">
           {falling && market.ready
             ? `Down ${percent(market.fallBps)} from ${showPrice(market.basePrice)} · back in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
-            : 'TSLAm test share · set by the deployer'}
+            : 'TSLAB test share · the price Venus Protocol reports for it'}
         </p>
         <p className="mt-7 text-[13px] leading-relaxed text-muted">
-          No free signed stock feed exists on this testnet, so the price is a labelled stand-in. Anyone can make it fall
-          for 15 minutes to try a liquidation. On mainnet a signed feed takes its place behind the same interface.
+          Nobody at Privity sets this price: the market reads it from Venus Protocol’s oracle, as Venus does for its own
+          stock loans. On testnet Venus fixes it by governance and it never moves, so anyone can run a drill: a fall for
+          15 minutes to try a liquidation. On mainnet Venus’s oracle follows a live stock price feed.
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
-          {[2000, 3500, 5000].map((bps) => (
+          {[2000, 4000, 5500].map((bps) => (
             <button
               key={bps}
               type="button"
@@ -1093,13 +1100,28 @@ function WatchTab({
           )}
         </div>
         <Steps runner={priceRunner} />
+        {market.ready && (
+          <div className="mt-7 rounded-2xl bg-panel-2 px-4 py-4">
+            <p className="flex items-center gap-2 text-[14px] font-medium">
+              <span className={`h-2 w-2 rounded-full ${market.marketOpen ? 'bg-accent' : 'bg-warn'}`} />
+              US stock market: {market.marketOpen ? 'open' : 'closed'}
+            </p>
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">
+              The token trades all week, the exchange does not. While it is closed the price is thin, so less can be
+              borrowed ({percent(market.closedLimits.maxLtvBps)} instead of {percent(market.openLimits.maxLtvBps)}) and
+              a loan must be further over before it is liquidated ({percent(market.closedLimits.liquidationLtvBps)}{' '}
+              instead of {percent(market.openLimits.liquidationLtvBps)}). The contract reads the clock: 9:30 to 16:00
+              New York time, Monday to Friday.
+            </p>
+          </div>
+        )}
       </Panel>
 
       <Panel>
         <Eyebrow tone="muted">Ask about a loan</Eyebrow>
         <p className="mt-6 text-[14px] leading-relaxed text-muted">
           Stake the bond and ask one question: is this loan past{' '}
-          {market.ready ? percent(market.liquidationLtvBps) : '60%'} at the current price? The answer is decrypted in
+          {market.ready ? percent(market.liquidationLtvBps) : '70%'} at the current price? The answer is decrypted in
           public as a single bit.
         </p>
         <label className="eyebrow mt-6 block text-[11px] text-muted" htmlFor="borrower">
@@ -1241,10 +1263,11 @@ function Workspace({ tab, address, items }: { tab: Tab; address: Address; items:
           </h1>
         </div>
         <p className="font-mono text-[13px] text-muted">
-          TSLAm {market.ready ? showPrice(market.price) : '—'}
+          TSLAB {market.ready ? showPrice(market.price) : '—'}
           {market.ready && market.fallBps > 0n
             ? ` · simulated fall of ${percent(market.fallBps)}`
-            : ' · stand-in price'}
+            : ' · Venus testnet price'}
+          {market.ready ? ` · US market ${market.marketOpen ? 'open' : 'closed'}` : ''}
         </p>
       </div>
 

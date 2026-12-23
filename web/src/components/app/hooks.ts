@@ -39,7 +39,7 @@ export function useMarketState() {
     allowFailure: false,
     contracts: [
       { ...market, functionName: 'currentPrice' },
-      { ...source, functionName: 'basePrice' },
+      { ...source, functionName: 'venusPrice' },
       { ...source, functionName: 'activeFallBps' },
       { ...source, functionName: 'fallUntil' },
       { ...market, functionName: 'maxLtvBps' },
@@ -60,6 +60,9 @@ export function useMarketState() {
       { ...market, functionName: 'pendingReading' },
       { ...market, functionName: 'salePrice' },
       { ...market, functionName: 'saleDiscountBps' },
+      { ...market, functionName: 'limitsNow' },
+      { ...market, functionName: 'closedMaxLtvBps' },
+      { ...market, functionName: 'closedLiquidationLtvBps' },
     ],
     query: { refetchInterval: REFRESH },
   });
@@ -70,6 +73,7 @@ export function useMarketState() {
   const [borrowIndex, supplyIndex] = data[18];
   const [pendingBand] = data[19];
   const [salePrice] = data[20];
+  const [maxLtvNow, liqLtvNow, marketOpen] = data[22];
   return {
     ready: true as const,
     refetch,
@@ -78,8 +82,13 @@ export function useMarketState() {
     basePrice,
     fallBps: BigInt(fallBps),
     fallUntil,
-    maxLtvBps: BigInt(maxLtv),
-    liquidationLtvBps: BigInt(liqLtv),
+    /** The two limits in force right now: they depend on whether the US exchanges are open. */
+    maxLtvBps: BigInt(maxLtvNow),
+    liquidationLtvBps: BigInt(liqLtvNow),
+    marketOpen,
+    /** The same limits for each state of the exchanges. */
+    openLimits: { maxLtvBps: BigInt(maxLtv), liquidationLtvBps: BigInt(liqLtv) },
+    closedLimits: { maxLtvBps: BigInt(data[23]), liquidationLtvBps: BigInt(data[24]) },
     penaltyBps: BigInt(penalty),
     checkBond: bond,
     keeperReward: reward,
@@ -348,14 +357,14 @@ export function useActions(account: AccountState, marketState: MarketState) {
     });
 
     return {
-      /** Mint ordinary test shares and wrap them into confidential ones. */
+      /** Take test shares from Venus Protocol's faucet and wrap them into confidential ones. */
       async getShares(step: StepFn, wholeShares: bigint) {
         const plain = wholeShares * 10n ** 18n;
-        await send(step, `Minting ${wholeShares} test shares`, {
+        await send(step, `Taking ${wholeShares} test shares from Venus's faucet`, {
           address: STOCK_UNDERLYING,
           abi: erc20Abi,
-          functionName: 'mint',
-          args: [me, plain],
+          functionName: 'faucet',
+          args: [plain],
         });
         await send(step, 'Approving the confidential wrapper', {
           address: STOCK_UNDERLYING,

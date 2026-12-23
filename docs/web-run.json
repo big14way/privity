@@ -1,116 +1,133 @@
 {
-  "what": "One pass through the web app by hand with a guest wallet (a key made in the browser), on the deployed contracts. Amounts are encrypted on chain, so the figures in each step are what the app showed after decrypting them for this wallet; the transactions and the events they emitted can be checked by anyone. Approvals this wallet gave on the Zama test dollar are left out.",
+  "what": "One pass through the web app by hand with a guest wallet (a key made in the browser), on the deployed contracts. Amounts are encrypted on chain, so the figures in each step are what the app showed after decrypting them for this wallet; the transactions and the events they emitted can be checked by anyone. The US stock market was open during the pass, so the day limits applied.",
   "network": "BNB Smart Chain testnet (chain 97)",
   "wallet": "0xdFd6715231399dCF4Aa4a536fF8f3F8B4aE052CA",
-  "market": "0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d",
-  "priceSource": "0xc3356d25bf30078662a25538c8dbba9f8e99ab2a",
+  "market": "0x64dc3fa6d1c71dbb12b723627144478be71f5831",
+  "stock": "0x2c466b554d75661ae0673f216732555306965845",
+  "stockUnderlying": "0x10d63B1203E5A0719AbbE927C8BFc87135b2F129",
+  "dollar": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+  "priceSource": "0x3b8df8aee506dc00d48e3ebd2c77062c09ca9c44",
   "explorer": "https://testnet.bscscan.com/tx/",
   "steps": [
     {
-      "step": "Get 100 test shares: mint the ordinary test stock",
+      "step": "Get 100 test shares: take the ordinary test stock from Venus's faucet",
       "contract": "stockUnderlying",
-      "call": "mint",
-      "tx": "0x162617792807a72a2b07143cac804b4ae1bda904f4cb68791950e8b437f2447a",
-      "at": "2026-12-23T12:10:09.000Z",
+      "call": "faucet",
+      "tx": "0x7bfe524176884ce794147f609d1a330f571c9ac844b8f3051ec8543f6148fcfd",
+      "at": "2026-12-23T18:29:06.000Z",
       "status": "success"
     },
     {
       "step": "Allow the confidential stock to take them",
       "contract": "stockUnderlying",
       "call": "approve",
-      "tx": "0x73ec3da239b216412e6ee8e7827818f8f1aacf4dba1e3a6caffcf0a3a8af6ef5",
-      "at": "2026-12-23T12:10:11.000Z",
+      "tx": "0x89bb7e667b49fbff8d9b0d75b551a64d383702c4f0a38280da39422abc6d1297",
+      "at": "2026-12-23T18:29:11.000Z",
       "status": "success"
     },
     {
-      "step": "Wrap them into confidential shares. After one signature the app showed: Confidential shares 100 TSLAm",
+      "step": "Wrap them into confidential shares. After one signature the app showed: Confidential shares 100 TSLAB",
       "contract": "stock",
       "call": "wrap",
-      "tx": "0x8bb951731bf44264c5ea33b47dccdef692ef3cd83ff474a69694dcf710eb271b",
-      "at": "2026-12-23T12:10:12.000Z",
+      "tx": "0xe9c711048f0d2db30f8865a6c50c957eaa0ca3560b01b5a2d3056131b10af0bd",
+      "at": "2026-12-23T18:29:12.000Z",
       "status": "success"
     },
     {
       "step": "Let the market move this wallet's confidential shares (operator approval, sent with the first deposit)",
       "contract": "stock",
       "call": "setOperator",
-      "tx": "0x534fc4a98e15e1dd866a59e2446941124c5f502891acfe20f539903c6c86ee45",
-      "at": "2026-12-23T12:10:36.000Z",
+      "tx": "0x581c94183a0a1401df9d10b28eb879bc25a607c7fd28ef7225ddc30a1fd9b226",
+      "at": "2026-12-23T18:29:50.000Z",
       "status": "success"
     },
     {
       "step": "Deposit collateral, 10 shares. The app showed: collateral 10 shares, debt $0.00",
       "contract": "market",
       "event": "Deposited",
-      "tx": "0x1f7c79e7ff72ab1660cdcd77ea6e60f6ed326f98945bdba60a167f5c9db657b6",
-      "at": "2026-12-23T12:10:46.000Z",
+      "tx": "0x329cc83c834f07532b65e7b566529f08e32682f1a31bde409edc13aa7c63c21e",
+      "at": "2026-12-23T18:30:03.000Z",
       "status": "success"
     },
     {
-      "step": "Borrow $2,000. The app showed: debt $2,000.00, loan to value 44.4%, liquidated below $333.33",
+      "step": "Borrow $2,000. The app showed: debt $2,000.00, loan to value 50.0%, liquidated below $285.71 (US market open: borrow up to 60%, liquidated past 70%)",
       "contract": "market",
       "event": "Borrowed",
-      "tx": "0xeacf67e55744582fa13e59b871d7d85898ad4ce4aece4b56711f8cafacff443e",
-      "at": "2026-12-23T12:11:08.000Z",
+      "tx": "0x5fd5b57f74ad5b5d14564eac960495ea6703b2afef48ecbaf3416e9e9c0bdc9a",
+      "at": "2026-12-23T18:31:03.000Z",
       "status": "success"
     },
     {
-      "step": "Fall 35%. The app showed the price at $292.50",
+      "step": "Borrow $500 more, past the limit of $2,400. The app showed: \"Nothing moved. The market refused this borrow quietly\"",
+      "contract": "market",
+      "event": "Borrowed",
+      "tx": "0x603b45bdfa1bbb55d72909cd2a66526ae4a89233593452f34d32e9f803ef2795",
+      "at": "2026-12-23T18:31:42.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Fall 40%. The app showed the price at $240.00",
       "contract": "priceSource",
       "event": "FallSimulated",
-      "tx": "0x14062e001055f9a2e746f8a3b0e03811c361554914432ccf81a116b33e75e4e3",
-      "at": "2026-12-23T12:11:45.000Z",
+      "tx": "0xf0a9b164376502caddc8269cf36bbc7d071a469a8f8fcb0df5b44f8fb3464372",
+      "at": "2026-12-23T18:32:23.000Z",
       "status": "success"
     },
     {
       "step": "Stake the bond and ask about its own loan",
       "contract": "market",
       "event": "HealthCheckOpened",
-      "tx": "0xa9d95884580ddd16d566bb872fdede8bc47e50029f15e4b3389adec077f56754",
-      "at": "2026-12-23T12:11:56.000Z",
+      "tx": "0xc22a3e4f3539f7bd0f150010b8f8c1da78e73707a90ed2e2d54123c4bd504fd4",
+      "at": "2026-12-23T18:32:45.000Z",
       "status": "success"
     },
     {
-      "step": "The signed answer is settled: over the limit, so the loan is liquidated. The app showed 2.82 shares left and a debt of $0.00",
+      "step": "The signed answer is settled: over the limit, so the loan is liquidated. The app showed 0.83 shares left and a debt of $0.00",
       "contract": "market",
       "event": "HealthCheckClosed",
-      "tx": "0x967ffeafd0484e2d2636d480c580556a79c46bfdc81faf075d1ef4470c6fa195",
-      "at": "2026-12-23T12:12:07.000Z",
+      "tx": "0xa531e9725719eb01158d11b470e781b5c2b3db26bf9bcbf23a5459f69d7325dc",
+      "at": "2026-12-23T18:32:56.000Z",
       "status": "success"
     },
     {
-      "step": "Buy 3 seized shares. The app showed: \"You bought 3 shares for $851.18\"",
+      "step": "Let the market move this wallet's confidential dollars (operator approval, sent with the first purchase)",
+      "contract": "dollar",
+      "call": "setOperator",
+      "tx": "0x0a42c286e4bcd2675ed3f799d92d2d97c709e921beda933d41f5e8224f5f7714",
+      "at": "2026-12-23T18:33:32.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Buy 3 seized shares. The app showed: \"You bought 3 shares for $698.40\"",
       "contract": "market",
       "event": "SeizedSharesBought",
-      "tx": "0x00774be22dfd05423ce8a6b530ded874364a033949bf62bd646f66d1e80f899d",
-      "at": "2026-12-23T12:12:46.000Z",
+      "tx": "0x9c4dd1e799b8c6c3173e74b26e4250e23a85d52b8fbc6be4a73f7e0f6031ba87",
+      "at": "2026-12-23T18:34:03.000Z",
       "status": "success"
     },
     {
-      "step": "Ask for 50 seized shares. The app showed: \"You bought 4.18 shares for $1,185.83\", all that was left",
+      "step": "Read the pool: ask how much of it is lent out",
       "contract": "market",
-      "event": "SeizedSharesBought",
-      "tx": "0xf7b3c92ce01cc0d74e7b9e1488e9bdfc652990e4a000505a70769d9c67fc301b",
-      "at": "2026-12-23T12:13:25.000Z",
+      "event": "UtilisationAsked",
+      "tx": "0x7353850945700bc3ea7ddebf317ccf9907543a4fab8a8656510aa47ebfd7dab3",
+      "at": "2026-12-23T18:34:27.000Z",
       "status": "success"
     },
     {
-      "step": "Ask for 1 more. The app showed: \"Nothing moved\", because nothing was left for sale",
+      "step": "The signed answer is settled. The app showed: 0 tenths lent out, borrowers pay 2.00%",
       "contract": "market",
-      "event": "SeizedSharesBought",
-      "tx": "0x72de3034c61b9ecee19f5c29627100b499b7a84e4cf75685a3056e44107d6172",
-      "at": "2026-12-23T12:13:54.000Z",
+      "event": "UtilisationRead",
+      "tx": "0x670ccd4427791bc5943f3321b17552d61291016075389a4c17a8da4b88e15ebf",
+      "at": "2026-12-23T18:34:39.000Z",
       "status": "success"
     },
     {
-      "step": "End the fall. The app showed the price back at $450.00",
+      "step": "End the fall. The app showed the price back at $400.00",
       "contract": "priceSource",
       "event": "FallEnded",
-      "tx": "0x7a2bb74b4e58d2ace25c7436df45e427aa4b94747429a27431314e56a4f72906",
-      "at": "2026-12-23T12:14:29.000Z",
+      "tx": "0x0bddf0578a53aeeb4c332b9ba72352c6dd9d71b5c806d92deb98d65bb1f9f7a5",
+      "at": "2026-12-23T18:35:08.000Z",
       "status": "success"
     }
-  ],
-  "stock": "0x3ca2f19759a46cf470ea185339fadf3648a8be4a",
-  "stockUnderlying": "0x7813a1143b6c637685b12f046b51f1842eb1f1c9"
+  ]
 }

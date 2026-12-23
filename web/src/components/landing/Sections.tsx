@@ -21,17 +21,17 @@ const loanSteps = [
   },
   {
     title: 'Borrow against it, privately.',
-    body: 'Ask for dollars. The contract works out your limit on the encrypted numbers and pays out confidential dollars, up to half the value of your stock.',
+    body: 'Ask for dollars. The contract works out your limit on the encrypted numbers and pays out confidential dollars, up to 60% of the value of your stock, or 50% while the US market is closed.',
     points: [
       'Limit checked under encryption',
       'Too much? It lends nothing, quietly',
-      '8% a year, repay any part any time',
+      'A public rate that follows demand',
     ],
   },
   {
     title: 'Liquidated only when it is true.',
     body: 'Anyone can ask whether a loan has crossed its limit. The answer is a single yes or no, decrypted in public. Amounts never are.',
-    points: ['One bit per health check', 'Asking costs a bond', 'Only what is owed is taken, plus 5%'],
+    points: ['One bit per health check', 'Asking costs a bond', 'Only what is owed is taken, plus 10%'],
   },
 ];
 
@@ -46,9 +46,9 @@ function PositionMock() {
   }, [reduce]);
 
   const rows = [
-    { label: 'Collateral', sealed: '0x▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒', clear: '10.00 TSLAm' },
-    { label: 'Debt', sealed: '0x▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒', clear: '$2,000.00' },
-    { label: 'Liquidated below', sealed: 'not stored anywhere', clear: '$333.33 a share' },
+    { label: 'Collateral', sealed: '0x▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒', clear: '10.00 TSLAB' },
+    { label: 'Debt', sealed: '0x▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒', clear: '$1,900.00' },
+    { label: 'Liquidated below', sealed: 'not stored anywhere', clear: '$271.43 a share' },
   ];
 
   return (
@@ -87,24 +87,25 @@ function PositionMock() {
       <div className="relative mt-4">
         <div className="flex justify-between text-[12px] text-muted">
           <span className="eyebrow text-[11px]">Loan to value</span>
-          <span className="font-mono">{open ? '44.4%' : '••••'}</span>
+          <span className="font-mono">{open ? '47.5%' : '••••'}</span>
         </div>
         <div className="relative mt-3 h-2 rounded-full bg-panel-2">
           <motion.div
             className="h-2 rounded-full bg-accent"
-            animate={{ width: open ? '44.4%' : '0%' }}
+            animate={{ width: open ? '47.5%' : '0%' }}
             transition={{ type: 'spring', bounce: 0.1, duration: 0.9 }}
           />
-          <span className="absolute -top-1 left-[50%] h-4 w-px bg-ink/50" />
-          <span className="absolute -top-1 left-[60%] h-4 w-px bg-bad" />
+          <span className="absolute -top-1 left-[60%] h-4 w-px bg-ink/50" />
+          <span className="absolute -top-1 left-[70%] h-4 w-px bg-bad" />
         </div>
         <div className="relative mt-2 h-4 font-mono text-[11px] text-muted">
-          <span className="absolute left-[50%] -translate-x-full whitespace-nowrap pr-1.5">borrow limit 50%</span>
-          <span className="absolute left-[60%] whitespace-nowrap pl-1.5 text-bad">60% liquidation</span>
+          <span className="absolute left-[60%] -translate-x-full whitespace-nowrap pr-1.5">borrow limit 60%</span>
+          <span className="absolute left-[70%] whitespace-nowrap pl-1.5 text-bad">70% liquidation</span>
         </div>
       </div>
       <p className="relative mt-6 text-[13px] leading-relaxed text-muted">
-        Figures from the loan recorded on BNB testnet: 10 shares at $450, $2,000 borrowed.
+        Figures from the loan recorded on BNB testnet: 10 shares at $400, $1,900 borrowed. Limits as they stand while
+        the US market is open.
       </p>
     </div>
   );
@@ -172,7 +173,7 @@ const actions: { icon: IconName; tags: string; title: string; body: string; labe
     icon: 'borrow',
     tags: 'Borrower · Encrypted input',
     title: 'Borrow',
-    body: 'Take confidential dollars up to 50% of your collateral value. The comparison runs on ciphertext.',
+    body: 'Take confidential dollars up to 60% of your collateral value, 50% while the US market is closed. The comparison runs on ciphertext.',
     label: 'Encrypted compute',
     value: '5.08M of 20M',
   },
@@ -204,7 +205,7 @@ const actions: { icon: IconName; tags: string; title: string; body: string; labe
     icon: 'pulse',
     tags: 'Anyone · One public bit',
     title: 'Check health',
-    body: 'Stake a bond and ask if a loan is past 60%. Yes: it is liquidated and you are paid. No: the bond is kept.',
+    body: 'Stake a bond and ask if a loan is past its limit: 70%, or 80% while the US market is closed. Yes: it is liquidated and you are paid. No: the bond is kept.',
     label: 'Bond per question',
     value: '0.0005 tBNB',
   },
@@ -533,13 +534,13 @@ const roles = [
   },
   {
     name: 'Borrower',
-    figure: '50%',
+    figure: '60%',
     per: 'of your stock value, at most',
     blurb: 'Keep your shares and take dollars against them, without publishing your position.',
     points: [
       'Collateral and debt encrypted',
-      'Liquidated only past 60%',
-      'Only what is owed is taken, plus 5%',
+      'Liquidated only past 70%',
+      'Only what is owed is taken, plus 10%',
       'A debt-free position is always withdrawable',
     ],
     cta: 'Open a loan',
@@ -627,7 +628,7 @@ export function Roles() {
 const questions = [
   {
     q: 'Is this real stock and real money?',
-    a: 'No. This runs on BNB Smart Chain testnet. The stock is a test token anyone can mint, the dollar is Zama’s test cUSDC, and the share price is a stand-in the app labels as such. The encryption, the contracts and the Zama Protocol underneath are the real thing.',
+    a: 'No. This runs on BNB Smart Chain testnet. The stock is the test Tesla token that Venus Protocol runs on this testnet (anyone can take some from its faucet), the dollar is Zama’s test cUSDC, and the share price is the one Venus’s testnet oracle reports, which Venus fixes by governance. The encryption, the contracts and the Zama Protocol underneath are the real thing.',
   },
   {
     q: 'Who can read my position?',
@@ -635,7 +636,7 @@ const questions = [
   },
   {
     q: 'How can a loan be liquidated if nobody can see it?',
-    a: 'The contract compares the encrypted debt with the encrypted collateral at the current price and produces one encrypted yes or no. Only that bit is decrypted in public, with signatures the contract verifies. If it is a yes, the contract takes the shares that cover the debt plus 5% and leaves the rest to the borrower.',
+    a: 'The contract compares the encrypted debt with the encrypted collateral at the current price and produces one encrypted yes or no. Only that bit is decrypted in public, with signatures the contract verifies. If it is a yes, the contract takes the shares that cover the debt plus 10% and leaves the rest to the borrower.',
   },
   {
     q: 'What stops someone from probing my loan?',
@@ -647,15 +648,19 @@ const questions = [
   },
   {
     q: 'How are lenders paid if the pool is encrypted?',
-    a: 'Borrowers pay a public rate, 8% a year on this testnet, through a public index, so each encrypted debt grows without being revealed. What lenders can be paid depends on how much of the pool is lent out, which is encrypted. So the market reads one number about itself under encryption, tenths lent out rounded down, and only that number is decrypted in public. Rounding down keeps the promise to lenders at or under what borrowers pay, and a tenth of the interest stays in the pool as a buffer.',
+    a: 'Borrowers pay a public rate through a public index, so each encrypted debt grows without being revealed. What lenders can be paid depends on how much of the pool is lent out, which is encrypted. So the market reads one number about itself under encryption, tenths lent out rounded down, and only that number is decrypted in public. Rounding down keeps the promise to lenders at or under what borrowers pay, and a tenth of the interest stays in the pool as a buffer. The same number sets the borrow rate: 2% a year plus 0.75% for each tenth lent out, and 6% more for each tenth past eight.',
   },
   {
     q: 'What happens to the shares a liquidation takes?',
-    a: 'They are for sale. Anyone can buy them with confidential dollars at 3% under the current price, and the dollars go to the pool. The penalty is 5%, so at an unchanged price a sale brings in more than the debt that was written off, and lenders can be paid in full. Only the buyer learns how many shares they bought.',
+    a: 'They are for sale. Anyone can buy them with confidential dollars at 3% under the current price, and the dollars go to the pool. The penalty is 10%, so at an unchanged price a sale brings in more than the debt that was written off, and lenders can be paid in full. Only the buyer learns how many shares they bought.',
   },
   {
     q: 'What would have to change for mainnet?',
-    a: 'A signed stock price feed in place of the stand-in, a borrow rate that moves with demand, and a longer wait between readings of the pool. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
+    a: 'The real TSLAB token and Venus’s mainnet oracle in place of their testnet twins (both are live on BNB Smart Chain today), a confidential dollar on BNB mainnet, an audit, and a longer wait between readings of the pool. The Zama configuration the contracts use already covers BNB Smart Chain mainnet.',
+  },
+  {
+    q: 'Why do the limits change when the US market is closed?',
+    a: 'A tokenized stock trades all week, but the exchange it follows is open six and a half hours a day, five days a week. Outside those hours the price is thin and easy to push. So while the exchange is closed less can be borrowed, 50% instead of 60%, and a loan has to be further over before it is liquidated, 80% instead of 70%. The contract works out New York time from the block’s clock itself, so nobody switches it.',
   },
 ];
 
@@ -807,7 +812,7 @@ export function Footer() {
       links: [
         { label: 'Market', href: addressUrl(deployment.market) },
         { label: 'Confidential stock', href: addressUrl(deployment.stock) },
-        { label: 'Price stand-in', href: addressUrl(deployment.priceSource) },
+        { label: 'Price source', href: addressUrl(deployment.priceSource) },
       ],
     },
     {
@@ -858,7 +863,7 @@ export function Footer() {
         ))}
       </div>
       <div className="mt-20 flex flex-wrap justify-between gap-4 border-t border-line pt-7 text-[13px] text-muted">
-        <p>© 2026 Privity. Testnet only: test tokens, a stand-in price, nothing of value.</p>
+        <p>© 2026 Privity. Testnet only: test tokens, a test price, nothing of value.</p>
         <p>BSD-3-Clause-Clear licence</p>
       </div>
     </footer>
