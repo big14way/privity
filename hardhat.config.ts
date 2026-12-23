@@ -27,6 +27,12 @@ export default defineConfig({
       },
     },
   },
+  // `npm run verify:testnet` publishes the source of the deployed contracts. Sourcify needs no key.
+  verify: {
+    etherscan: { apiKey: configVariable('ETHERSCAN_API_KEY') },
+    blockscout: { enabled: false },
+    sourcify: { enabled: true },
+  },
   networks: {
     hardhatMainnet: {
       type: 'edr-simulated',

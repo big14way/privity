@@ -31,15 +31,12 @@ import {
   steps,
   walletFor,
 } from './lib/chain.ts';
+import { BOND, PRICE, PRICE_SOURCE_ARGS, REWARD, STOCK_UNDERLYING_ARGS, marketArgs, stockArgs } from './lib/terms.ts';
 
 const SHARES = 1_000_000n;
 const DOLLARS = 1_000_000n;
-const PRICE = 100_000_000n;
 const WHOLE_STOCK = 10n ** 18n;
 const FOREVER = 2 ** 48 - 1;
-
-const BOND = parseEther('0.0005');
-const REWARD = parseEther('0.0002');
 
 const started = Date.now();
 const deployer = deployerAccount();
@@ -84,33 +81,22 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     'deploy the test stock (an ordinary token anyone can mint)',
     deployer,
     'mocks/MockERC20',
-    ['Tesla (Mock)', 'TSLAMock', 18],
+    STOCK_UNDERLYING_ARGS,
   );
-  const stock = await deploy('deploy its confidential wrapper', deployer, 'ConfidentialWrapper', [
-    stockUnderlying,
-    'Confidential Tesla (Mock)',
-    'cTSLAMock',
-  ]);
-  const priceSource = await deploy('deploy the testnet price source (a stand-in)', deployer, 'TestnetPriceSource', [
-    450n * PRICE,
-  ]);
-  // 50% to borrow, 60% to be liquidated, 5% penalty, prices up to a day old, checks settled within 10 minutes.
-  // Borrowers pay 8% a year and a tenth of it stays in the pool. On this testnet the pool may be read once a
-  // minute so a visitor can try it; a real market would allow it far less often. Seized shares sell 3% under
-  // the price.
-  const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', [
-    stock,
-    ZAMA_CUSDC,
-    priceSource,
-    5000,
-    6000,
-    500,
-    86_400,
-    600,
-    BOND,
-    REWARD,
-    { borrowRateBps: 800, reserveBps: 1000, readingGap: 60, readingLife: 30 * 24 * 60 * 60, saleDiscountBps: 300 },
-  ]);
+  const stock = await deploy(
+    'deploy its confidential wrapper',
+    deployer,
+    'ConfidentialWrapper',
+    stockArgs(stockUnderlying),
+  );
+  const priceSource = await deploy(
+    'deploy the testnet price source (a stand-in)',
+    deployer,
+    'TestnetPriceSource',
+    PRICE_SOURCE_ARGS,
+  );
+  // The market's terms are in scripts/lib/terms.ts.
+  const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', marketArgs(stock, priceSource));
   d = {
     network: 'BNB Smart Chain testnet',
     chainId: 97,
