@@ -134,4 +134,38 @@ void describe('LienSpike', async function () {
       }),
     );
   });
+
+  void it('every call stays far inside the compute limits (20,000,000 a transaction, 5,000,000 deep)', async function () {
+    const lien = await deploy();
+    const who = alice.account.address;
+    const cost: Record<string, { total: number; depth: number }> = {};
+    const measure = async (name: string, hash: `0x${string}`) => {
+      await publicClient.waitForTransactionReceipt({ hash });
+      const info = await fhevm.computeTransactionHCU(hash);
+      cost[name] = { total: info.globalHCU, depth: info.maxHCUDepth };
+    };
+
+    await measure(
+      'deposit',
+      await lien.write.deposit(await encrypted(lien.address, who, 10n * SHARES), { account: alice.account }),
+    );
+    await measure(
+      'borrow',
+      await lien.write.borrow(await encrypted(lien.address, who, 2000n * DOLLARS), { account: alice.account }),
+    );
+    await lien.write.setPrice([300n * PRICE]);
+    await measure('checkHealth', await lien.write.checkHealth([who], { account: keeper.account }));
+    const [handle] = await lien.read.openCheck([who]);
+    const { checkSignaturesArgs } = await fhevm.helpers.decryptPublicBoolWithSignatures({ ebool: handle });
+    await measure(
+      'resolveHealth (liquidation)',
+      await lien.write.resolveHealth([who, true, checkSignaturesArgs.decryptionProof], { account: keeper.account }),
+    );
+
+    console.log(cost);
+    for (const [name, { total, depth }] of Object.entries(cost)) {
+      assert.ok(total < 20_000_000 / 4, `${name} uses ${String(total)} HCU`);
+      assert.ok(depth < 5_000_000 / 2, `${name} is ${String(depth)} HCU deep`);
+    }
+  });
 });

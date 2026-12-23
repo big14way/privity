@@ -1,0 +1,113 @@
+{
+  "network": "BNB Smart Chain testnet (chain 97)",
+  "relayer": "https://relayer.testnet.zama.org",
+  "ranAt": "2026-12-23T09:18:54.535Z",
+  "wallet": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
+  "contract": "0x9f996d05bc0bc862497d46ad85bcdd112e395cec",
+  "totalSeconds": 70.218,
+  "tbnbSpent": "0.000561",
+  "steps": [
+    {
+      "step": "deploy",
+      "tx": "0x4932e9df0fb9f25ee7ad379581b7bbbbcf61079db1340b74f17837c4a18d30c2",
+      "gasUsed": "2569884",
+      "seconds": 5.949,
+      "result": {
+        "address": "0x9f996d05bc0bc862497d46ad85bcdd112e395cec"
+      }
+    },
+    {
+      "step": "deposit 10 shares (encrypted)",
+      "tx": "0x863755d9b1fabf51fd51c0dd59cbd6a0dfb0b0b3341b0fcf690a3e636753f516",
+      "gasUsed": "415760",
+      "seconds": 1.019
+    },
+    {
+      "step": "borrow $2,000 (encrypted)",
+      "tx": "0x0853989f42edea2ada4626f756d97fe8dc4ae185aa7e723ecaf4e9592d3b6eb4",
+      "gasUsed": "500189",
+      "seconds": 1.024
+    },
+    {
+      "step": "borrower reads their own position",
+      "seconds": 10.715,
+      "result": {
+        "collateral": "10000000",
+        "debt": "2000000000"
+      }
+    },
+    {
+      "step": "another wallet tries to decrypt the debt",
+      "result": {
+        "refused": true,
+        "reason": "User 0x1F7Bd383a8AafC40ed9A54F16AA24F5657EE5Ac2 is not authorized to decrypt handle 0x8b3d3da88495da4228e8b80e0f535fed22f14c366fff00000000000000610500!"
+      }
+    },
+    {
+      "step": "borrow $500 more, past the limit (encrypted)",
+      "tx": "0x772f868894d8d2b94b95ee632d7e9d5d5bb5d6633db5f32b125f7428cbc05310",
+      "gasUsed": "500177",
+      "seconds": 1.135
+    },
+    {
+      "step": "debt after the refused borrow",
+      "seconds": 7.093,
+      "result": {
+        "debt": "2000000000"
+      }
+    },
+    {
+      "step": "health check at $450: ask",
+      "tx": "0x9c996151a22b12ece68adace5fc55ba4ca247a199b754c6bca989106fe6996e8",
+      "gasUsed": "262117",
+      "seconds": 1.372
+    },
+    {
+      "step": "health check at $450: one bit decrypted in public",
+      "seconds": 6.926,
+      "result": {
+        "crossed": false,
+        "handle": "0x0b64b36e97fecb55e872e182c6d12995d5fcd3b3f9ff00000000000000610000"
+      }
+    },
+    {
+      "step": "health check at $450: settle",
+      "tx": "0x1a156e7a9f6997f4f2af7969a306b20089afb7bad4373a042f4459d166a7046e",
+      "gasUsed": "387248",
+      "seconds": 5.347
+    },
+    {
+      "step": "price falls to $300",
+      "tx": "0xfd1d4abbda93e195c75f439cbd59a0abf7ddf487574be29fa17cb3e15de5b012",
+      "gasUsed": "27963",
+      "seconds": 1.017
+    },
+    {
+      "step": "health check at $300: ask",
+      "tx": "0x5c0c44d8234255b30a8118115a6c5bac27add7d54361a8683c2661adf50024b7",
+      "gasUsed": "262117",
+      "seconds": 1.086
+    },
+    {
+      "step": "health check at $300: one bit decrypted in public",
+      "seconds": 5.106,
+      "result": {
+        "crossed": true,
+        "handle": "0x8b01a1bd4a23679434ce87518cd417b9c0b39dcd1eff00000000000000610000"
+      }
+    },
+    {
+      "step": "health check at $300: settle",
+      "tx": "0x31e27aa58016caa4c55843671bfed89d45e0ede4724d146021d53121cc422c35",
+      "gasUsed": "688690",
+      "seconds": 1.314
+    },
+    {
+      "step": "position after liquidation",
+      "result": {
+        "collateral": "0",
+        "debt": "0"
+      }
+    }
+  ]
+}
