@@ -20,10 +20,12 @@ const DAY = 24 * 60 * 60;
  * chain, keep their jumps in time well under that in total. */
 const FIFTH = 73 * DAY;
 const READING_GAP = 3600;
+/** Seized shares are sold 3% under the price. */
+const SALE = { saleDiscountBps: 300 };
 /** The older tests run without interest, so their amounts are exact. */
-const NO_INTEREST = { borrowRateBps: 0, reserveBps: 0, readingGap: READING_GAP, readingLife: 7 * DAY };
+const NO_INTEREST = { borrowRateBps: 0, reserveBps: 0, readingGap: READING_GAP, readingLife: 7 * DAY, ...SALE };
 /** Borrowers pay 8% a year; a tenth of it stays in the pool as a buffer. */
-const INTEREST = { borrowRateBps: 800, reserveBps: 1000, readingGap: READING_GAP, readingLife: 400 * DAY };
+const INTEREST = { borrowRateBps: 800, reserveBps: 1000, readingGap: READING_GAP, readingLife: 400 * DAY, ...SALE };
 
 type Address = `0x${string}`;
 
@@ -35,7 +37,7 @@ void describe('PrivityMarket', async function () {
 
   // 50% to borrow, 60% to be liquidated, 5% penalty, one share costs $450.
   // The lender has put $50,000 in the pool; Alice holds 100 shares and no dollars.
-  async function deploy(rates = NO_INTEREST) {
+  async function deploy(terms = NO_INTEREST) {
     const tsla = await viem.deployContract('MockERC20', ['Tesla (Mock)', 'TSLAMock', 18]);
     const usdc = await viem.deployContract('MockERC20', ['USD Coin (Mock)', 'USDCMock', 6]);
     const stock = await viem.deployContract('ConfidentialWrapper', [tsla.address, 'Confidential Tesla', 'cTSLAMock']);
@@ -52,7 +54,7 @@ void describe('PrivityMarket', async function () {
       CHECK_WINDOW,
       BOND,
       REWARD,
-      rates,
+      terms,
     ]);
 
     await usdc.write.mint([lender.account.address, 60_000n * DOLLARS]);
@@ -465,6 +467,105 @@ void describe('PrivityMarket', async function () {
     assert.equal(await w.market.read.supplyRateBps(), 0n);
   });
 
+  /** Alice's $2,000 loan is liquidated at $300 a share: 7 of her 10 shares are taken. */
+  async function liquidate(w: World) {
+    await openLoan(w, 2000n);
+    await w.source.write.setPrice([300n * PRICE]);
+    const check = await openCheck(w);
+    await w.market.write.resolveHealth([alice.account.address, true, check.proof], { account: keeper.account });
+  }
+
+  /** Gives `who` confidential dollars and lets the market move them. */
+  async function fund(w: World, who: typeof stranger, dollars: bigint) {
+    const usdc = await viem.getContractAt('MockERC20', await w.dollar.read.underlying());
+    await usdc.write.mint([who.account.address, dollars * DOLLARS]);
+    await usdc.write.approve([w.dollar.address, dollars * DOLLARS], { account: who.account });
+    await w.dollar.write.wrap([who.account.address, dollars * DOLLARS], { account: who.account });
+    await w.dollar.write.setOperator([w.market.address, Number(FOREVER)], { account: who.account });
+  }
+
+  async function buy(w: World, shares: bigint, who = stranger) {
+    const hash = await w.market.write.buySeized(await encrypted(w.market.address, who.account.address, shares), {
+      account: who.account,
+    });
+    await publicClient.waitForTransactionReceipt({ hash });
+    return hash;
+  }
+
+  async function saleTotals(w: World) {
+    const [forSale, proceeds] = await w.market.read.saleTotals();
+    return {
+      forSale: await read(forSale, w.market.address, owner.account.address),
+      proceeds: await read(proceeds, w.market.address, owner.account.address),
+    };
+  }
+
+  void it('seized shares are sold 3% under the price, and the dollars go to the pool', async function () {
+    const w = await deploy();
+    await liquidate(w);
+    await fund(w, stranger, 5000n);
+    assert.deepEqual(await w.market.read.salePrice(), [291n * PRICE, true]); // $300 less 3%
+
+    await buy(w, 3n * SHARES);
+
+    assert.equal(await balance(w.stock, stranger.account.address), 3n * SHARES);
+    assert.equal(await balance(w.dollar, stranger.account.address), (5000n - 873n) * DOLLARS); // 3 x $291
+    assert.deepEqual(await saleTotals(w), { forSale: 4n * SHARES, proceeds: 873n * DOLLARS });
+
+    const [forSale] = await w.market.read.saleTotals();
+    await assert.rejects(read(forSale, w.market.address, stranger.account.address));
+  });
+
+  void it('a buyer who asks for more than is for sale gets what is there, and the pool ends up whole', async function () {
+    const w = await deploy();
+    await liquidate(w);
+    await fund(w, stranger, 5000n);
+
+    await buy(w, 50n * SHARES); // only 7 are for sale
+
+    assert.equal(await balance(w.stock, stranger.account.address), 7n * SHARES);
+    assert.equal(await balance(w.dollar, stranger.account.address), (5000n - 2037n) * DOLLARS); // 7 x $291
+    // $2,000 was written off and $2,037 came in.
+    assert.deepEqual(await saleTotals(w), { forSale: 0n, proceeds: 2037n * DOLLARS });
+
+    // Before the sale the pool held $48,000 against the $50,000 the lender put in. Now it can pay in full.
+    await w.market.write.withdrawSupply(await encrypted(w.market.address, lender.account.address, 50_000n * DOLLARS), {
+      account: lender.account,
+    });
+    assert.equal(await supplied(w), 0n);
+    assert.equal(await balance(w.dollar, lender.account.address), 60_000n * DOLLARS);
+  });
+
+  void it('a buyer who cannot pay gets nothing and pays nothing, and so does anyone when nothing is for sale', async function () {
+    const w = await deploy();
+    await fund(w, stranger, 500n);
+
+    const hash = await buy(w, 1n * SHARES); // no liquidation has happened
+    assert.equal((await publicClient.getTransactionReceipt({ hash })).status, 'success');
+    assert.equal(await balance(w.dollar, stranger.account.address), 500n * DOLLARS);
+
+    await liquidate(w);
+    await buy(w, 3n * SHARES); // $873, and the buyer holds $500
+
+    assert.equal(await balance(w.dollar, stranger.account.address), 500n * DOLLARS);
+    assert.deepEqual(await saleTotals(w), { forSale: 7n * SHARES, proceeds: 0n });
+
+    await buy(w, 1n * SHARES); // $291: this one they can pay
+    assert.equal(await balance(w.stock, stranger.account.address), 1n * SHARES);
+    assert.equal(await balance(w.dollar, stranger.account.address), 209n * DOLLARS);
+  });
+
+  void it('sells nothing on a stale price, and cannot be deployed with a discount the penalty does not cover', async function () {
+    const w = await deploy();
+    await liquidate(w);
+    await fund(w, stranger, 5000n);
+    await networkHelpers.time.increase(PRICE_AGE + 1);
+    await assert.rejects(buy(w, 1n * SHARES), /PriceUnavailable/);
+
+    // A 5% penalty covers a discount of up to 4.76%.
+    await assert.rejects(deploy({ ...NO_INTEREST, saleDiscountBps: 500 }), /BadConfig/);
+  });
+
   void it('every call stays inside the compute limits (20,000,000 a transaction, 5,000,000 deep)', async function () {
     const w = await deploy(INTEREST); // with interest on, so every call also brings an amount up to date
     const cost: Record<string, { total: number; depth: number }> = {};
@@ -498,6 +599,8 @@ void describe('PrivityMarket', async function () {
       'resolveHealth (liquidation)',
       await w.market.write.resolveHealth([alice.account.address, true, check.proof], { account: keeper.account }),
     );
+    await fund(w, stranger, 5000n);
+    await measure('buySeized', await buy(w, 2n * SHARES));
 
     console.log(cost);
     for (const [name, { total, depth }] of Object.entries(cost)) {

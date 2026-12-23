@@ -22,6 +22,11 @@ import {IPriceSource} from "./IPriceSource.sol";
 ///      What lenders can be paid depends on how much of the pool is lent out, which is encrypted, so the market
 ///      reads one coarse number about itself: lent-out tenths of the pool, rounded down, decrypted in public no
 ///      more often than `readingGap`. Rounding down keeps the promise to lenders at or under what borrowers pay.
+///
+///      Seized shares. A liquidation leaves the market holding shares where the pool held a loan. Anyone may
+///      buy those shares with dollars at the current price less a public discount, and the dollars go to the
+///      pool. The discount is smaller than the penalty, so at an unchanged price a sale brings in more than the
+///      debt that was written off. Amounts are encrypted here too: only the buyer learns how much they bought.
 contract PrivityMarket is ZamaMultiChainConfig {
     /// Stock and dollar amounts have 6 decimals; the price is dollars per whole share with 8 decimals.
     uint128 private constant PRICE_UNIT = 1e8;
@@ -39,8 +44,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// The lent-out share of the pool is read in this many steps: 10 means tenths.
     uint8 public constant BANDS = 10;
 
-    /// The terms of interest, fixed at deployment.
-    struct Rates {
+    /// The terms of interest and of the sale of seized shares, fixed at deployment.
+    struct Terms {
         /// What borrowers pay per year, in hundredths of a percent.
         uint16 borrowRateBps;
         /// The share of that interest the pool keeps as a buffer instead of promising it to lenders.
@@ -50,6 +55,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
         /// How long a reading keeps paying lenders. After that they earn nothing until someone reads again,
         /// so a stale reading cannot promise interest that borrowers are no longer paying.
         uint32 readingLife;
+        /// How far under the current price seized shares are sold, in hundredths of a percent.
+        uint16 saleDiscountBps;
     }
 
     IERC7984 public immutable stock;
@@ -75,6 +82,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
     uint16 public immutable reserveBps;
     uint32 public immutable readingGap;
     uint32 public immutable readingLife;
+    uint16 public immutable saleDiscountBps;
 
     /// Forfeited bonds and top-ups, in the chain's coin. Keeper rewards are paid from here.
     uint256 public keeperPot;
@@ -117,6 +125,9 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// Running totals of what liquidations took and wrote off. Only the owner can decrypt them.
     euint64 private _seizedShares;
     euint64 private _writtenOffDebt;
+    /// Seized shares not sold yet, and the dollars that sales have brought into the pool. Owner only as well.
+    euint64 private _forSale;
+    euint64 private _saleProceeds;
 
     bool private _entered;
 
@@ -131,6 +142,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
     event KeeperPotFunded(address indexed from, uint256 amount);
     event UtilisationAsked(address indexed by);
     event UtilisationRead(uint8 band);
+    event SeizedSharesBought(address indexed buyer);
 
     error BadConfig();
     error NoPosition();
@@ -162,7 +174,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
         uint32 checkWindow_,
         uint256 checkBond_,
         uint256 keeperReward_,
-        Rates memory rates_
+        Terms memory terms_
     ) {
         if (
             maxLtvBps_ == 0 ||
@@ -170,8 +182,11 @@ contract PrivityMarket is ZamaMultiChainConfig {
             liquidationLtvBps_ >= BPS ||
             penaltyBps_ >= BPS ||
             checkWindow_ == 0 ||
-            rates_.borrowRateBps > BPS ||
-            rates_.reserveBps > BPS ||
+            terms_.borrowRateBps > BPS ||
+            terms_.reserveBps > BPS ||
+            terms_.saleDiscountBps >= BPS ||
+            // At an unchanged price, shares taken for a debt must sell for at least that debt.
+            (BPS + penaltyBps_) * (BPS - terms_.saleDiscountBps) < BPS * BPS ||
             stock_.decimals() != 6 ||
             dollar_.decimals() != 6
         ) revert BadConfig();
@@ -187,16 +202,19 @@ contract PrivityMarket is ZamaMultiChainConfig {
         checkWindow = checkWindow_;
         checkBond = checkBond_;
         keeperReward = keeperReward_;
-        borrowRateBps = rates_.borrowRateBps;
-        reserveBps = rates_.reserveBps;
-        readingGap = rates_.readingGap;
-        readingLife = rates_.readingLife;
+        borrowRateBps = terms_.borrowRateBps;
+        reserveBps = terms_.reserveBps;
+        readingGap = terms_.readingGap;
+        readingLife = terms_.readingLife;
+        saleDiscountBps = terms_.saleDiscountBps;
         accruedAt = uint64(block.timestamp);
 
         _totalDebt = FHE.asEuint64(0);
         FHE.allowThis(_totalDebt);
         _seizedShares = FHE.asEuint64(0);
         _writtenOffDebt = FHE.asEuint64(0);
+        _forSale = FHE.asEuint64(0);
+        _saleProceeds = FHE.asEuint64(0);
         _shareTotals();
     }
 
@@ -220,6 +238,18 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// @notice Encrypted totals of collateral taken and debt written off by liquidations (owner only).
     function liquidationTotals() external view returns (euint64 seizedShares, euint64 writtenOffDebt) {
         return (_seizedShares, _writtenOffDebt);
+    }
+
+    /// @notice Encrypted totals of seized shares still for sale and of the dollars sales have brought in
+    ///         (owner only).
+    function saleTotals() external view returns (euint64 forSale, euint64 proceeds) {
+        return (_forSale, _saleProceeds);
+    }
+
+    /// @notice What one whole seized share costs right now: the current price less the discount, rounded up.
+    function salePrice() public view returns (uint64 price, bool usable) {
+        (price, usable) = currentPrice();
+        price = uint64((uint256(price) * (BPS - saleDiscountBps) + BPS - 1) / BPS);
     }
 
     /// @notice The open health check on a borrower, if any. `crossed` is decryptable by anyone.
@@ -446,6 +476,40 @@ contract PrivityMarket is ZamaMultiChainConfig {
     }
 
     // ------------------------------------------------------------------------------------------------
+    // Sale of seized shares
+    // ------------------------------------------------------------------------------------------------
+
+    /// @notice Buy shares that liquidations took, at `salePrice()`, paid in dollars that go to the pool. The
+    ///         market must be an operator of the caller's dollar token. The caller gets the amount asked for,
+    ///         or all that is for sale if that is less, and pays for what they get. A caller who cannot pay
+    ///         for it gets nothing and pays nothing. Nothing reverts because of an amount.
+    /// @dev Only the buyer learns how many shares they got, from their own balance. Asking for more than
+    ///      there is tells the buyer how much was for sale.
+    function buySeized(externalEuint64 shares, bytes calldata inputProof) external {
+        (uint64 price, bool usable) = salePrice();
+        if (!usable) revert PriceUnavailable();
+
+        euint64 lot = FHE.min(FHE.fromExternal(shares, inputProof), _forSale);
+        // Keep the cost inside 64 bits, whatever the price.
+        uint256 most = (uint256(type(uint64).max) * PRICE_UNIT) / price;
+        if (most < type(uint64).max) lot = FHE.min(lot, uint64(most));
+
+        // cost = lot * price / PRICE_UNIT, rounded up, so a sale never brings in less than its price.
+        euint64 cost = FHE.asEuint64(
+            FHE.div(FHE.add(FHE.mul(FHE.asEuint128(lot), uint128(price)), PRICE_UNIT - 1), PRICE_UNIT)
+        );
+
+        // The dollar token moves all of the cost or, when the buyer is short, nothing.
+        euint64 paid = _pull(dollar, msg.sender, cost);
+        euint64 sent = _push(stock, msg.sender, FHE.select(FHE.eq(paid, cost), lot, FHE.asEuint64(0)));
+
+        _forSale = FHE.sub(_forSale, sent);
+        _saleProceeds = FHE.add(_saleProceeds, paid);
+        _shareTotals();
+        emit SeizedSharesBought(msg.sender);
+    }
+
+    // ------------------------------------------------------------------------------------------------
     // Interest for lenders
     // ------------------------------------------------------------------------------------------------
 
@@ -559,6 +623,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
         _seizedShares = FHE.add(_seizedShares, taken);
         _writtenOffDebt = FHE.add(_writtenOffDebt, writtenOff);
+        _forSale = FHE.add(_forSale, taken);
         _shareTotals();
     }
 
@@ -602,7 +667,11 @@ contract PrivityMarket is ZamaMultiChainConfig {
     function _shareTotals() private {
         FHE.allowThis(_seizedShares);
         FHE.allowThis(_writtenOffDebt);
+        FHE.allowThis(_forSale);
+        FHE.allowThis(_saleProceeds);
         FHE.allow(_seizedShares, owner);
         FHE.allow(_writtenOffDebt, owner);
+        FHE.allow(_forSale, owner);
+        FHE.allow(_saleProceeds, owner);
     }
 }
