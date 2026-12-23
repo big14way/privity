@@ -1,0 +1,141 @@
+{
+  "output": "privity-pitch-facecam.mp4",
+  "captions": true,
+  "tail": 1.3,
+  "bubble": {
+    "size": 280,
+    "margin": 44,
+    "ring": 5,
+    "face_x": 0.58
+  },
+  "sections": [
+    {
+      "n": 1,
+      "segments": [
+        {
+          "clip": "s1"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "segments": [
+        {
+          "clip": "s2a"
+        },
+        {
+          "clip": "s2b",
+          "from": 6.0
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "segments": [
+        {
+          "clip": "s3"
+        },
+        {
+          "clip": "s3b",
+          "from": 5.7
+        },
+        {
+          "clip": "s3x",
+          "from": 13.1
+        },
+        {
+          "clip": "s3c",
+          "from": 15.3
+        },
+        {
+          "clip": "s3d",
+          "from": 18.5
+        },
+        {
+          "clip": "s3e",
+          "from": 21.4
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "segments": [
+        {
+          "clip": "s4"
+        },
+        {
+          "clip": "s4b",
+          "from": 8.8
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "segments": [
+        {
+          "clip": "s5"
+        },
+        {
+          "clip": "s5b",
+          "from": 6.2
+        },
+        {
+          "clip": "s5c",
+          "from": 21.1
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "segments": [
+        {
+          "clip": "s6"
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "segments": [
+        {
+          "clip": "s7"
+        },
+        {
+          "clip": "s7b",
+          "from": 4.4
+        },
+        {
+          "clip": "s7l",
+          "from": 7.6
+        },
+        {
+          "clip": "s7lb",
+          "from": 11.2
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "segments": [
+        {
+          "clip": "s8"
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "segments": [
+        {
+          "clip": "s9a"
+        },
+        {
+          "clip": "s9b",
+          "from": 9.45
+        },
+        {
+          "clip": "s9c",
+          "from": 18.0
+        }
+      ]
+    }
+  ]
+}
