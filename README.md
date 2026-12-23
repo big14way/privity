@@ -38,7 +38,7 @@ Zama's five judging criteria, in Zama's words, and where to look. Each takes abo
 | **Confidentiality design:** "What stays encrypted, and who can decrypt it?"                                                             | The table under [Who can read what](#who-can-read-what). In the app, press "Try to read the debt as a stranger".                                                                                                                                                            |
 | **Functionality:** "Does it work end-to-end on BNB Smart Chain testnet?"                                                                | [Try it](#try-it) in the browser, or read [`docs/testnet-loan.json`](docs/testnet-loan.json): supply, deposit, borrow, repay, withdraw, interest, two health checks, a liquidation, the sale of the seized shares and a lender paid out in full, each with its transaction. |
 | **UX:** "Does it make working with encrypted state feel simple?"                                                                        | No wallet to install (a guest wallet is made in the browser and sent gas). One signature reveals your own numbers. A refused request is reported as "Nothing moved". Debt and interest tick up live without another decryption.                                             |
-| **Mainnet readiness:** "Is the code clean, well-tested, and documented?"                                                                | `npm test` (29 tests and a compute-cost table), `npm run lint`, verified source on BscScan, comments on every external function in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol), and [Not done yet](#not-done-yet).                                         |
+| **Mainnet readiness:** "Is the code clean, well-tested, and documented?"                                                                | `npm test` (29 tests and a compute-cost table) and `npm run lint`, both run on every push, verified source on BscScan, comments on every external function in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol), and [Not done yet](#not-done-yet).              |
 
 ## Try it
 
@@ -217,6 +217,8 @@ npm run compile
 npm test         # 29 tests on a local FHEVM
 npm run lint     # ESLint and Prettier
 ```
+
+GitHub runs the same four commands on every push ([`.github/workflows/test.yml`](.github/workflows/test.yml)).
 
 The rest needs a wallet with a little test BNB (a full run costs about 0.003) or an API key, and is optional:
 
