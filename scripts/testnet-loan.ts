@@ -1,230 +1,390 @@
-// Runs one loan from start to liquidation on BNB Smart Chain testnet, against the real Zama relayer,
-// and writes what happened (transactions, gas, timings) to docs/testnet-loan.json.
+// Runs one loan from start to liquidation on BNB Smart Chain testnet, against Zama's live relayer, with real
+// confidential tokens moving, and writes what happened to docs/testnet-loan.json.
 //
-//   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts
+//   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts            reuse the contracts in docs/deployment.json
+//   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts --fresh    deploy new ones first
 //
-// The key is read from the environment and never written anywhere.
+// The deployer wallet plays the pool's owner, the lender and the keeper. The borrower is a new wallet made
+// for this run, so the test also shows that owner, lender and keeper cannot read the borrower's numbers.
 
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-import { bscTestnet as fhevmBscTestnet, sepolia as fhevmSepolia } from '@fhevm/sdk/chains';
-import { createFhevmClient, hasFhevmRuntimeConfig, setFhevmRuntimeConfig } from '@fhevm/sdk/viem';
-import { type Hex, createPublicClient, createWalletClient, http } from 'viem';
+import { type Hex, parseAbi, parseEther } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { bscTestnet, sepolia } from 'viem/chains';
 
-const RPC = process.env.BSC_TESTNET_RPC ?? 'https://bsc-testnet-rpc.publicnode.com';
-const SEPOLIA_RPC = process.env.SEPOLIA_RPC ?? 'https://ethereum-sepolia-rpc.publicnode.com';
+import {
+  RELAYER_URL,
+  ZAMA_CUSDC,
+  ZAMA_USDC,
+  artifact,
+  decryptAs,
+  decryptPublicBit,
+  deploy,
+  deployerAccount,
+  encrypt,
+  publicClient,
+  refusal,
+  retry,
+  send,
+  steps,
+  walletFor,
+} from './lib/chain.ts';
+
 const SHARES = 1_000_000n;
 const DOLLARS = 1_000_000n;
 const PRICE = 100_000_000n;
+const WHOLE_STOCK = 10n ** 18n;
+const FOREVER = 2 ** 48 - 1;
 
-const key = process.env.DEPLOYER_KEY;
-if (!key) throw new Error('Set DEPLOYER_KEY');
-const account = privateKeyToAccount((key.startsWith('0x') ? key : `0x${key}`) as Hex);
+const BOND = parseEther('0.0005');
+const REWARD = parseEther('0.0002');
 
-const artifact = JSON.parse(readFileSync('artifacts/contracts/LienSpike.sol/LienSpike.json', 'utf8')) as {
-  abi: readonly unknown[];
-  bytecode: Hex;
-};
-const abi = artifact.abi as never;
-
-const transport = http(RPC, { retryCount: 6, retryDelay: 2000, timeout: 60_000 });
-const publicClient = createPublicClient({ chain: bscTestnet, transport });
-const wallet = createWalletClient({ account, chain: bscTestnet, transport });
-
-if (!hasFhevmRuntimeConfig()) setFhevmRuntimeConfig({});
-// The contract that vouches for the encryption key lives on Sepolia only, so the key is checked there.
-const sepoliaClient = createPublicClient({
-  chain: sepolia,
-  transport: http(SEPOLIA_RPC, { retryCount: 6, retryDelay: 2000, timeout: 60_000 }),
-});
-const fhevm = createFhevmClient({
-  publicClient: publicClient as never,
-  chain: fhevmBscTestnet,
-  options: { keyVerification: { chain: fhevmSepolia, client: sepoliaClient } } as never,
-});
-await fhevm.ready;
-
-type Step = { step: string; tx?: Hex; gasUsed?: string; seconds?: number; result?: unknown };
-const steps: Step[] = [];
 const started = Date.now();
+const deployer = deployerAccount();
+const borrower = privateKeyToAccount(generatePrivateKey());
+const stranger = privateKeyToAccount(generatePrivateKey());
 
-async function retry<T>(what: string, run: () => Promise<T>, tries = 20, waitMs = 6000): Promise<T> {
-  let last: unknown;
-  for (let i = 0; i < tries; i++) {
-    try {
-      return await run();
-    } catch (error) {
-      last = error;
-      const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
-      console.log(`  ${what}: not yet (${message.slice(0, 140)})`);
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-    }
-  }
-  throw last;
+const market = artifact('PrivityMarket').abi;
+const wrapper = artifact('ConfidentialWrapper').abi;
+const erc20 = artifact('mocks/MockERC20').abi;
+const source = artifact('ManualPriceSource').abi;
+// Zama's test dollar is its own deployment; these are the three calls used on its ordinary side.
+const usdc = parseAbi([
+  'function mint(address to, uint256 amount)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+]);
+
+interface Deployment {
+  network: string;
+  chainId: number;
+  market: Hex;
+  stock: Hex;
+  stockUnderlying: Hex;
+  dollar: Hex;
+  dollarUnderlying: Hex;
+  priceSource: Hex;
+  deployer: Hex;
 }
 
-async function send(step: string, functionName: string, args: readonly unknown[], address: Hex) {
-  const t0 = Date.now();
-  const hash = await wallet.writeContract({ address, abi, functionName, args } as never);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 180_000 });
-  if (receipt.status !== 'success') throw new Error(`${step} reverted: ${hash}`);
-  const entry = { step, tx: hash, gasUsed: receipt.gasUsed.toString(), seconds: (Date.now() - t0) / 1000 };
-  steps.push(entry);
-  console.log(`${step}: ${hash} gas ${entry.gasUsed} in ${entry.seconds.toFixed(1)}s`);
-  return receipt;
-}
+console.log(`deployer ${deployer.address}`);
+const balanceBefore = await publicClient.getBalance({ address: deployer.address });
 
-async function encrypt(value: bigint, contractAddress: Hex) {
-  const t0 = Date.now();
-  const res = await retry('encrypt', () =>
-    fhevm.encryptValue({ value: { type: 'euint64', value }, contractAddress, userAddress: account.address }),
+// ---------------------------------------------------------------------------------------------------
+// Contracts
+// ---------------------------------------------------------------------------------------------------
+
+let d: Deployment;
+if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
+  d = JSON.parse(readFileSync('docs/deployment.json', 'utf8')) as Deployment;
+  console.log(`using the market at ${d.market}`);
+} else {
+  const stockUnderlying = await deploy(
+    'deploy the test stock (an ordinary token anyone can mint)',
+    deployer,
+    'mocks/MockERC20',
+    ['Tesla (Mock)', 'TSLAMock', 18],
   );
-  console.log(`  encrypted in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return [res.encryptedValue, res.inputProof] as const;
+  const stock = await deploy('deploy its confidential wrapper', deployer, 'ConfidentialWrapper', [
+    stockUnderlying,
+    'Confidential Tesla (Mock)',
+    'cTSLAMock',
+  ]);
+  const priceSource = await deploy('deploy the stand-in price source', deployer, 'ManualPriceSource', [450n * PRICE]);
+  // 50% to borrow, 60% to be liquidated, 5% penalty, prices up to a day old, checks settled within 10 minutes.
+  const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', [
+    stock,
+    ZAMA_CUSDC,
+    priceSource,
+    5000,
+    6000,
+    500,
+    86_400,
+    600,
+    BOND,
+    REWARD,
+  ]);
+  d = {
+    network: 'BNB Smart Chain testnet',
+    chainId: 97,
+    market: marketAddress,
+    stock,
+    stockUnderlying,
+    dollar: ZAMA_CUSDC,
+    dollarUnderlying: ZAMA_USDC,
+    priceSource,
+    deployer: deployer.address,
+  };
+  mkdirSync('docs', { recursive: true });
+  writeFileSync('docs/deployment.json', `${JSON.stringify(d, null, 2)}\n`);
 }
 
-async function decryptAs(user: typeof account, handle: Hex, contractAddress: Hex) {
-  const transportKeyPair = await fhevm.generateTransportKeyPair();
-  const signedPermit = await fhevm.signLegacyDecryptionPermit({
-    contractAddresses: [contractAddress],
-    startTimestamp: Math.floor(Date.now() / 1000) - 120,
-    durationSeconds: 24 * 60 * 60,
-    signerAddress: user.address,
-    signer: { signTypedData: (data: never) => user.signTypedData(data) },
-    transportKeyPair,
-  } as never);
-  const values = await fhevm.decryptValues({
-    encryptedValues: [handle],
-    contractAddress,
-    transportKeyPair,
-    signedPermit,
-  } as never);
-  return (values[0] as { value: bigint }).value;
-}
+// ---------------------------------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------------------------------
 
-async function readPosition(address: Hex) {
+async function position() {
   const [collateral, debt] = (await publicClient.readContract({
-    address,
-    abi,
+    address: d.market,
+    abi: market,
     functionName: 'positionOf',
-    args: [account.address],
-  } as never)) as [Hex, Hex];
+    args: [borrower.address],
+  })) as [Hex, Hex];
   return { collateral, debt };
 }
 
-async function healthCheck(step: string, address: Hex, expected: boolean) {
-  await send(`${step}: ask`, 'checkHealth', [account.address], address);
-  const [handle] = (await publicClient.readContract({
-    address,
-    abi,
-    functionName: 'openCheck',
-    args: [account.address],
-  } as never)) as [Hex, bigint, Hex];
+async function readPosition(step: string) {
+  const handles = await position();
   const t0 = Date.now();
-  const res = await retry('public decryption', () =>
-    fhevm.decryptPublicValuesWithSignatures({ encryptedValues: [handle] } as never),
+  const collateral = await retry('borrower decrypts collateral', () =>
+    decryptAs(borrower, handles.collateral, d.market),
   );
-  const crossed = (res as { clearValues: Array<{ value: boolean }> }).clearValues[0].value;
-  const seconds = (Date.now() - t0) / 1000;
-  steps.push({ step: `${step}: one bit decrypted in public`, seconds, result: { crossed, handle } });
-  console.log(`${step}: crossed = ${String(crossed)} (decrypted in ${seconds.toFixed(1)}s)`);
-  if (crossed !== expected) throw new Error(`${step}: expected ${String(expected)}`);
-  const proof = (res as { checkSignaturesArgs: { decryptionProof: Hex } }).checkSignaturesArgs.decryptionProof;
-  await send(`${step}: settle`, 'resolveHealth', [account.address, crossed, proof], address);
+  const debt = await retry('borrower decrypts debt', () => decryptAs(borrower, handles.debt, d.market));
+  steps.push({
+    step,
+    by: borrower.address,
+    seconds: (Date.now() - t0) / 1000,
+    result: { collateralShares: Number(collateral) / 1e6, debtDollars: Number(debt) / 1e6 },
+  });
+  console.log(`${step}: ${String(Number(collateral) / 1e6)} shares, $${String(Number(debt) / 1e6)}`);
+  return { collateral, debt };
 }
 
-console.log(`wallet ${account.address}`);
-const balanceBefore = await publicClient.getBalance({ address: account.address });
-
-// 50% to borrow, 60% to be liquidated, one share costs $450.
-const t0 = Date.now();
-const deployHash = await wallet.deployContract({
-  abi,
-  bytecode: artifact.bytecode,
-  args: [5000, 6000, 450n * PRICE],
-} as never);
-const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash, timeout: 180_000 });
-const lien = deployReceipt.contractAddress as Hex;
-steps.push({
-  step: 'deploy',
-  tx: deployHash,
-  gasUsed: deployReceipt.gasUsed.toString(),
-  seconds: (Date.now() - t0) / 1000,
-  result: { address: lien },
-});
-console.log(`deployed ${lien} gas ${deployReceipt.gasUsed.toString()}`);
-
-await send('deposit 10 shares (encrypted)', 'deposit', await encrypt(10n * SHARES, lien), lien);
-await send('borrow $2,000 (encrypted)', 'borrow', await encrypt(2000n * DOLLARS, lien), lien);
-
-let position = await readPosition(lien);
-let t = Date.now();
-const debt1 = await retry('borrower decrypts debt', () => decryptAs(account, position.debt, lien));
-const collateral1 = await retry('borrower decrypts collateral', () => decryptAs(account, position.collateral, lien));
-steps.push({
-  step: 'borrower reads their own position',
-  seconds: (Date.now() - t) / 1000,
-  result: { collateral: collateral1.toString(), debt: debt1.toString() },
-});
-console.log(`borrower sees collateral ${collateral1} debt ${debt1}`);
-if (debt1 !== 2000n * DOLLARS || collateral1 !== 10n * SHARES) throw new Error('unexpected position');
-
-const stranger = privateKeyToAccount(generatePrivateKey());
-let strangerRefused = false;
-let strangerReason = '';
-try {
-  await decryptAs(stranger as never, position.debt, lien);
-} catch (error) {
-  strangerRefused = true;
-  strangerReason = (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300);
+async function tokenBalance(token: Hex, of: typeof borrower) {
+  const handle = (await publicClient.readContract({
+    address: token,
+    abi: wrapper,
+    functionName: 'confidentialBalanceOf',
+    args: [of.address],
+  })) as Hex;
+  return retry('holder decrypts balance', () => decryptAs(of, handle, token));
 }
-steps.push({
-  step: 'another wallet tries to decrypt the debt',
-  result: { refused: strangerRefused, reason: strangerReason },
+
+function expect(what: string, actual: bigint, wanted: bigint) {
+  if (actual !== wanted) throw new Error(`${what}: expected ${String(wanted)}, got ${String(actual)}`);
+}
+
+async function act(step: string, functionName: 'deposit' | 'borrow' | 'repay' | 'withdraw', amount: bigint) {
+  const args = await encrypt(amount, d.market, borrower);
+  await send(step, borrower, { address: d.market, abi: market, functionName, args });
+}
+
+async function healthCheck(step: string, expected: boolean) {
+  await send(`${step}: a keeper stakes the bond and asks`, deployer, {
+    address: d.market,
+    abi: market,
+    functionName: 'checkHealth',
+    args: [borrower.address],
+    value: BOND,
+  });
+  const [handle] = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'openCheck',
+    args: [borrower.address],
+  })) as [Hex, bigint, bigint, Hex];
+  const t0 = Date.now();
+  const bit = await decryptPublicBit(handle);
+  steps.push({
+    step: `${step}: the one public bit`,
+    seconds: (Date.now() - t0) / 1000,
+    result: { crossed: bit.value, handle },
+  });
+  console.log(`${step}: crossed = ${String(bit.value)}`);
+  if (bit.value !== expected) throw new Error(`${step}: expected ${String(expected)}`);
+  await send(`${step}: settle with the signed answer`, deployer, {
+    address: d.market,
+    abi: market,
+    functionName: 'resolveHealth',
+    args: [borrower.address, bit.value, bit.proof],
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Set-up: a price, a funded pool, a borrower holding confidential stock
+// ---------------------------------------------------------------------------------------------------
+
+await send('set the share price to $450', deployer, {
+  address: d.priceSource,
+  abi: source,
+  functionName: 'setPrice',
+  args: [450n * PRICE],
 });
-console.log(`stranger refused: ${String(strangerRefused)} (${strangerReason})`);
-if (!strangerRefused) throw new Error('a stranger decrypted the debt');
 
-await send('borrow $500 more, past the limit (encrypted)', 'borrow', await encrypt(500n * DOLLARS, lien), lien);
-position = await readPosition(lien);
-t = Date.now();
-const debt2 = await retry('borrower decrypts debt', () => decryptAs(account, position.debt, lien));
-steps.push({
-  step: 'debt after the refused borrow',
-  seconds: (Date.now() - t) / 1000,
-  result: { debt: debt2.toString() },
+await send(
+  'lender mints test dollars',
+  deployer,
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'mint', args: [deployer.address, 20_000n * DOLLARS] },
+  true,
+);
+await send(
+  'lender approves the wrapper',
+  deployer,
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'approve', args: [d.dollar, 20_000n * DOLLARS] },
+  true,
+);
+await send('lender wraps $20,000 into confidential dollars', deployer, {
+  address: d.dollar,
+  abi: wrapper,
+  functionName: 'wrap',
+  args: [deployer.address, 20_000n * DOLLARS],
 });
-console.log(`debt after over-limit borrow ${debt2}`);
-if (debt2 !== 2000n * DOLLARS) throw new Error('over-limit borrow changed the debt');
-
-await healthCheck('health check at $450', lien, false);
-await send('price falls to $300', 'setPrice', [300n * PRICE], lien);
-await healthCheck('health check at $300', lien, true);
-
-position = await readPosition(lien);
-const debt3 = await retry('borrower decrypts debt', () => decryptAs(account, position.debt, lien));
-const collateral3 = await retry('borrower decrypts collateral', () => decryptAs(account, position.collateral, lien));
-steps.push({
-  step: 'position after liquidation',
-  result: { collateral: collateral3.toString(), debt: debt3.toString() },
+await send(
+  'lender lets the market move their confidential dollars',
+  deployer,
+  { address: d.dollar, abi: wrapper, functionName: 'setOperator', args: [d.market, FOREVER] },
+  true,
+);
+await send('lender supplies $20,000 to the pool (encrypted)', deployer, {
+  address: d.market,
+  abi: market,
+  functionName: 'supply',
+  args: await encrypt(20_000n * DOLLARS, d.market, deployer),
 });
-console.log(`after liquidation collateral ${collateral3} debt ${debt3}`);
-if (debt3 !== 0n || collateral3 !== 0n) throw new Error('position not cleared');
+await send(
+  'fund the keeper pot',
+  deployer,
+  { address: d.market, abi: market, functionName: 'fundKeeperPot', value: REWARD },
+  true,
+);
 
-const balanceAfter = await publicClient.getBalance({ address: account.address });
+const fundHash = await walletFor(deployer).sendTransaction({ to: borrower.address, value: parseEther('0.004') });
+await publicClient.waitForTransactionReceipt({ hash: fundHash });
+console.log(`borrower ${borrower.address}`);
+
+await send(
+  'borrower mints 100 test shares',
+  borrower,
+  { address: d.stockUnderlying, abi: erc20, functionName: 'mint', args: [borrower.address, 100n * WHOLE_STOCK] },
+  true,
+);
+await send(
+  'borrower approves the wrapper',
+  borrower,
+  { address: d.stockUnderlying, abi: erc20, functionName: 'approve', args: [d.stock, 100n * WHOLE_STOCK] },
+  true,
+);
+await send('borrower wraps 100 shares into confidential stock', borrower, {
+  address: d.stock,
+  abi: wrapper,
+  functionName: 'wrap',
+  args: [borrower.address, 100n * WHOLE_STOCK],
+});
+await send(
+  'borrower lets the market move their confidential stock',
+  borrower,
+  { address: d.stock, abi: wrapper, functionName: 'setOperator', args: [d.market, FOREVER] },
+  true,
+);
+await send(
+  'borrower lets the market move their confidential dollars',
+  borrower,
+  { address: d.dollar, abi: wrapper, functionName: 'setOperator', args: [d.market, FOREVER] },
+  true,
+);
+
+// ---------------------------------------------------------------------------------------------------
+// The loan
+// ---------------------------------------------------------------------------------------------------
+
+await act('deposit 10 shares as collateral (encrypted)', 'deposit', 10n * SHARES);
+await act('borrow $2,000 (encrypted)', 'borrow', 2000n * DOLLARS);
+let p = await readPosition('borrower reads their own position');
+expect('collateral', p.collateral, 10n * SHARES);
+expect('debt', p.debt, 2000n * DOLLARS);
+
+const dollarsHeld = await tokenBalance(d.dollar, borrower);
+const sharesHeld = await tokenBalance(d.stock, borrower);
+steps.push({
+  step: 'borrower reads their token balances',
+  by: borrower.address,
+  result: { confidentialDollars: Number(dollarsHeld) / 1e6, confidentialShares: Number(sharesHeld) / 1e6 },
+});
+expect('dollars received', dollarsHeld, 2000n * DOLLARS);
+expect('shares left', sharesHeld, 90n * SHARES);
+
+const debtHandle = (await position()).debt;
+for (const [who, account] of [
+  ['an unrelated wallet', stranger],
+  ['the pool owner, lender and keeper', deployer],
+] as const) {
+  const reason = await refusal(() => decryptAs(account, debtHandle, d.market));
+  steps.push({
+    step: `${who} tries to decrypt the debt`,
+    by: account.address,
+    result: { refused: reason !== undefined, reason },
+  });
+  console.log(`${who} refused: ${reason ?? 'NO'}`);
+  if (!reason?.includes('not authorized')) throw new Error(`${who} was not refused for lack of permission`);
+}
+
+await act('borrow $500 more, past the limit (encrypted)', 'borrow', 500n * DOLLARS);
+p = await readPosition('position after the refused borrow');
+expect('debt after the refused borrow', p.debt, 2000n * DOLLARS);
+
+await act('repay $500 (encrypted)', 'repay', 500n * DOLLARS);
+await act('borrow $500 again (encrypted)', 'borrow', 500n * DOLLARS);
+await act('withdraw 1 share of collateral (encrypted)', 'withdraw', 1n * SHARES);
+p = await readPosition('position after repaying, borrowing again and withdrawing');
+expect('collateral', p.collateral, 9n * SHARES);
+expect('debt', p.debt, 2000n * DOLLARS);
+
+await healthCheck('health check at $450', false);
+await send('the share price falls to $300', deployer, {
+  address: d.priceSource,
+  abi: source,
+  functionName: 'setPrice',
+  args: [300n * PRICE],
+});
+await healthCheck('health check at $300', true);
+
+// $2,000 plus the 5% penalty is $2,100, which is 7 shares at $300. Two shares stay with the borrower.
+p = await readPosition('position after liquidation');
+expect('collateral left', p.collateral, 2n * SHARES);
+expect('debt left', p.debt, 0n);
+
+await act('withdraw the 2 shares that are left (encrypted)', 'withdraw', 2n * SHARES);
+expect('shares back with the borrower', await tokenBalance(d.stock, borrower), 93n * SHARES);
+
+const [seized, writtenOff] = (await publicClient.readContract({
+  address: d.market,
+  abi: market,
+  functionName: 'liquidationTotals',
+})) as [Hex, Hex];
+const seizedTotal = await retry('owner decrypts the seized total', () => decryptAs(deployer, seized, d.market));
+const writtenOffTotal = await retry('owner decrypts the written-off total', () =>
+  decryptAs(deployer, writtenOff, d.market),
+);
+steps.push({
+  step: 'pool owner reads the running totals of all liquidations',
+  by: deployer.address,
+  result: { seizedShares: Number(seizedTotal) / 1e6, writtenOffDollars: Number(writtenOffTotal) / 1e6 },
+});
+
+// Hand the borrower's unused test BNB back.
+const left = await publicClient.getBalance({ address: borrower.address });
+const gasPrice = await publicClient.getGasPrice();
+const refund = left - 21_000n * gasPrice * 2n;
+if (refund > 0n) {
+  const hash = await walletFor(borrower).sendTransaction({
+    to: deployer.address,
+    value: refund,
+    gas: 21_000n,
+    gasPrice,
+  });
+  await publicClient.waitForTransactionReceipt({ hash });
+}
+
+const balanceAfter = await publicClient.getBalance({ address: deployer.address });
 const out = {
   network: 'BNB Smart Chain testnet (chain 97)',
-  relayer: fhevmBscTestnet.fhevm.relayerUrl,
+  relayer: RELAYER_URL,
   ranAt: new Date(started).toISOString(),
-  wallet: account.address,
-  contract: lien,
+  contracts: d,
+  borrower: borrower.address,
   totalSeconds: (Date.now() - started) / 1000,
   tbnbSpent: (Number(balanceBefore - balanceAfter) / 1e18).toFixed(6),
   steps,
 };
-mkdirSync('docs', { recursive: true });
 writeFileSync('docs/testnet-loan.json', `${JSON.stringify(out, null, 2)}\n`);
 console.log(`done in ${out.totalSeconds.toFixed(0)}s, spent ${out.tbnbSpent} tBNB; wrote docs/testnet-loan.json`);
 process.exit(0);
