@@ -16,7 +16,13 @@ import {IPriceSource} from "./IPriceSource.sol";
 ///      - an ERC-7984 transfer moves zero when the sender's balance is short, so the ledger always records the
 ///        amount the token reports as moved, never the amount asked for.
 ///
-///      Interest. Borrowers pay a public yearly rate. It is carried by a public index, as in Compound: each
+///      Market hours. A tokenized stock trades all week, the exchange it follows does not. While that exchange
+///      is closed the price is thin or frozen, so two public limits change: borrowing and withdrawing are held
+///      to a lower share of the collateral's value, and a loan has to be further over before it can be
+///      liquidated. Which pair of limits applies depends only on the clock, so it tells nobody anything.
+///
+///      Interest. Borrowers pay a public yearly rate that follows how much of the pool is lent out (see
+///      `borrowRateBps`). It is carried by a public index, as in Compound: each
 ///      encrypted debt is stored as of the index at the borrower's last action and is brought up to date, under
 ///      encryption, the next time the loan is touched. Lenders are paid the same way through a second index.
 ///      What lenders can be paid depends on how much of the pool is lent out, which is encrypted, so the market
@@ -46,8 +52,13 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
     /// The terms of interest and of the sale of seized shares, fixed at deployment.
     struct Terms {
-        /// What borrowers pay per year, in hundredths of a percent.
-        uint16 borrowRateBps;
+        /// What borrowers pay per year when none of the pool is lent out, in hundredths of a percent.
+        uint16 baseRateBps;
+        /// Added to that for every tenth of the pool that is lent out.
+        uint16 slopeBps;
+        /// Above this many tenths lent out, each further tenth also adds `jumpBps`.
+        uint8 kinkBand;
+        uint16 jumpBps;
         /// The share of that interest the pool keeps as a buffer instead of promising it to lenders.
         uint16 reserveBps;
         /// The least time between two readings of how much of the pool is lent out.
@@ -59,6 +70,18 @@ contract PrivityMarket is ZamaMultiChainConfig {
         uint16 saleDiscountBps;
     }
 
+    /// The public limits on a loan, as shares of its collateral's value in hundredths of a percent.
+    struct Limits {
+        /// While the stock's exchange is open: the most that can be borrowed, and where liquidation starts.
+        uint16 maxLtvBps;
+        uint16 liquidationLtvBps;
+        /// While it is closed: less can be borrowed, and liquidation starts later.
+        uint16 closedMaxLtvBps;
+        uint16 closedLiquidationLtvBps;
+        /// Extra collateral, on top of the debt, that a liquidation takes.
+        uint16 penaltyBps;
+    }
+
     IERC7984 public immutable stock;
     IERC7984 public immutable dollar;
     IPriceSource public immutable priceSource;
@@ -68,6 +91,9 @@ contract PrivityMarket is ZamaMultiChainConfig {
     uint16 public immutable maxLtvBps;
     /// A loan above this share of its collateral's value can be liquidated.
     uint16 public immutable liquidationLtvBps;
+    /// The same two limits while the stock's exchange is closed.
+    uint16 public immutable closedMaxLtvBps;
+    uint16 public immutable closedLiquidationLtvBps;
     /// Extra collateral, on top of the debt, that a liquidation takes.
     uint16 public immutable penaltyBps;
     /// A price older than this many seconds is not used.
@@ -78,7 +104,10 @@ contract PrivityMarket is ZamaMultiChainConfig {
     uint256 public immutable checkBond;
     /// What a keeper earns for a check that finds a loan over its limit, while the pot has it.
     uint256 public immutable keeperReward;
-    uint16 public immutable borrowRateBps;
+    uint16 public immutable baseRateBps;
+    uint16 public immutable slopeBps;
+    uint8 public immutable kinkBand;
+    uint16 public immutable jumpBps;
     uint16 public immutable reserveBps;
     uint32 public immutable readingGap;
     uint32 public immutable readingLife;
@@ -97,6 +126,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
         uint64 price;
         uint64 openedAt;
         address keeper;
+        /// The liquidation limit in force when the check was opened.
+        uint16 ltvBps;
     }
 
     mapping(address borrower => Position) private _positions;
@@ -167,9 +198,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
         IERC7984 stock_,
         IERC7984 dollar_,
         IPriceSource priceSource_,
-        uint16 maxLtvBps_,
-        uint16 liquidationLtvBps_,
-        uint16 penaltyBps_,
+        Limits memory limits_,
         uint32 maxPriceAge_,
         uint32 checkWindow_,
         uint256 checkBond_,
@@ -177,16 +206,24 @@ contract PrivityMarket is ZamaMultiChainConfig {
         Terms memory terms_
     ) {
         if (
-            maxLtvBps_ == 0 ||
-            maxLtvBps_ >= liquidationLtvBps_ ||
-            liquidationLtvBps_ >= BPS ||
-            penaltyBps_ >= BPS ||
+            limits_.closedMaxLtvBps == 0 ||
+            limits_.closedMaxLtvBps > limits_.maxLtvBps ||
+            limits_.maxLtvBps >= limits_.liquidationLtvBps ||
+            limits_.liquidationLtvBps > limits_.closedLiquidationLtvBps ||
+            // A loan at the later limit must still be covered by its collateral, penalty included.
+            uint256(limits_.closedLiquidationLtvBps) * (BPS + limits_.penaltyBps) >= BPS * BPS ||
             checkWindow_ == 0 ||
-            terms_.borrowRateBps > BPS ||
+            terms_.kinkBand > BANDS ||
+            uint256(terms_.baseRateBps) +
+                uint256(terms_.slopeBps) *
+                BANDS +
+                uint256(terms_.jumpBps) *
+                (BANDS - terms_.kinkBand) >
+            BPS ||
             terms_.reserveBps > BPS ||
             terms_.saleDiscountBps >= BPS ||
             // At an unchanged price, shares taken for a debt must sell for at least that debt.
-            (BPS + penaltyBps_) * (BPS - terms_.saleDiscountBps) < BPS * BPS ||
+            (BPS + limits_.penaltyBps) * (BPS - terms_.saleDiscountBps) < BPS * BPS ||
             stock_.decimals() != 6 ||
             dollar_.decimals() != 6
         ) revert BadConfig();
@@ -195,14 +232,19 @@ contract PrivityMarket is ZamaMultiChainConfig {
         dollar = dollar_;
         priceSource = priceSource_;
         owner = msg.sender;
-        maxLtvBps = maxLtvBps_;
-        liquidationLtvBps = liquidationLtvBps_;
-        penaltyBps = penaltyBps_;
+        maxLtvBps = limits_.maxLtvBps;
+        liquidationLtvBps = limits_.liquidationLtvBps;
+        closedMaxLtvBps = limits_.closedMaxLtvBps;
+        closedLiquidationLtvBps = limits_.closedLiquidationLtvBps;
+        penaltyBps = limits_.penaltyBps;
         maxPriceAge = maxPriceAge_;
         checkWindow = checkWindow_;
         checkBond = checkBond_;
         keeperReward = keeperReward_;
-        borrowRateBps = terms_.borrowRateBps;
+        baseRateBps = terms_.baseRateBps;
+        slopeBps = terms_.slopeBps;
+        kinkBand = terms_.kinkBand;
+        jumpBps = terms_.jumpBps;
         reserveBps = terms_.reserveBps;
         readingGap = terms_.readingGap;
         readingLife = terms_.readingLife;
@@ -255,21 +297,38 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// @notice The open health check on a borrower, if any. `crossed` is decryptable by anyone.
     function openCheck(
         address borrower
-    ) external view returns (ebool crossed, uint64 price, uint64 openedAt, address keeper) {
+    ) external view returns (ebool crossed, uint64 price, uint64 openedAt, address keeper, uint16 ltvBps) {
         HealthCheck storage c = _checks[borrower];
-        return (c.crossed, c.price, c.openedAt, c.keeper);
+        return (c.crossed, c.price, c.openedAt, c.keeper, c.ltvBps);
+    }
+
+    /// @notice The two limits in force right now, and whether the stock's exchange is open.
+    function limitsNow() public view returns (uint16 maxLtv, uint16 liquidationLtv, bool open) {
+        open = priceSource.marketOpen();
+        (maxLtv, liquidationLtv) = open
+            ? (maxLtvBps, liquidationLtvBps)
+            : (closedMaxLtvBps, closedLiquidationLtvBps);
+    }
+
+    /// @notice What borrowers pay per year right now, in hundredths of a percent. It rises with the lent-out
+    ///         share of the pool at the last reading, and faster once that share is past `kinkBand` tenths.
+    function borrowRateBps() public view returns (uint256 rate) {
+        uint256 band = utilisationBand;
+        rate = uint256(baseRateBps) + uint256(slopeBps) * band;
+        if (band > kinkBand) rate += uint256(jumpBps) * (band - kinkBand);
     }
 
     /// @notice Both interest indices as they stand at this moment, including time not yet written to storage.
     function indicesNow() public view returns (uint128 borrowNow, uint128 supplyNow) {
         uint256 since = block.timestamp - accruedAt;
-        uint256 b = borrowIndex + (uint256(borrowIndex) * borrowRateBps * since) / (BPS * YEAR);
+        uint256 rate = borrowRateBps();
+        uint256 b = borrowIndex + (uint256(borrowIndex) * rate * since) / (BPS * YEAR);
 
         // Lenders are paid only while the last reading is alive.
         uint256 until = uint256(bandSettledAt) + readingLife;
         uint256 paid = accruedAt >= until ? 0 : (block.timestamp < until ? block.timestamp : until) - accruedAt;
         uint256 s = supplyIndex +
-            (uint256(supplyIndex) * borrowRateBps * utilisationBand * (BPS - reserveBps) * paid) /
+            (uint256(supplyIndex) * rate * utilisationBand * (BPS - reserveBps) * paid) /
             (uint256(BANDS) * BPS * BPS * YEAR);
 
         borrowNow = b > MAX_INDEX ? MAX_INDEX : uint128(b);
@@ -280,7 +339,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
     ///         lent-out share of the pool at the last reading, less the buffer. Zero once the reading is stale.
     function supplyRateBps() external view returns (uint256) {
         if (block.timestamp >= uint256(bandSettledAt) + readingLife) return 0;
-        return (uint256(borrowRateBps) * utilisationBand * (BPS - reserveBps)) / (uint256(BANDS) * BPS);
+        return (borrowRateBps() * utilisationBand * (BPS - reserveBps)) / (uint256(BANDS) * BPS);
     }
 
     /// @notice The reading that is waiting to be settled, if any. Anyone may decrypt it.
@@ -352,11 +411,12 @@ contract PrivityMarket is ZamaMultiChainConfig {
         if (!FHE.isInitialized(p.collateral)) revert NoPosition();
         (uint64 price, bool usable) = currentPrice();
         if (!usable) revert PriceUnavailable();
+        (uint16 maxLtv, , ) = limitsNow();
         _accrueDebt(p, msg.sender);
 
         euint64 asked = FHE.fromExternal(amount, inputProof);
         euint128 debtAfter = FHE.add(FHE.asEuint128(p.debt), FHE.asEuint128(asked));
-        ebool withinLimit = FHE.le(_scaled(debtAfter), _value(p.collateral, price, maxLtvBps));
+        ebool withinLimit = FHE.le(_scaled(debtAfter), _value(p.collateral, price, maxLtv));
 
         euint64 sent = _push(dollar, msg.sender, FHE.select(withinLimit, asked, FHE.asEuint64(0)));
         p.debt = FHE.add(p.debt, sent);
@@ -390,9 +450,13 @@ contract PrivityMarket is ZamaMultiChainConfig {
         ebool hasIt = FHE.le(asked, p.collateral);
         // Wraps when the caller asks for more than they have; `hasIt` then discards the result.
         euint64 rest = FHE.sub(p.collateral, asked);
-        ebool covered = usable
-            ? FHE.le(_scaled(FHE.asEuint128(p.debt)), _value(rest, price, maxLtvBps))
-            : FHE.eq(p.debt, uint64(0));
+        ebool covered;
+        if (usable) {
+            (uint16 maxLtv, , ) = limitsNow();
+            covered = FHE.le(_scaled(FHE.asEuint128(p.debt)), _value(rest, price, maxLtv));
+        } else {
+            covered = FHE.eq(p.debt, uint64(0));
+        }
 
         euint64 sent = _push(stock, msg.sender, FHE.select(FHE.and(hasIt, covered), asked, FHE.asEuint64(0)));
         p.collateral = FHE.sub(p.collateral, sent);
@@ -404,7 +468,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
     // Health checks and liquidation
     // ------------------------------------------------------------------------------------------------
 
-    /// @notice Ask one question about a loan: is it over the liquidation limit at the current price? The
+    /// @notice Ask one question about a loan: is it over the liquidation limit in force, at the current price? The
     ///         answer is one encrypted bit that anyone may decrypt. The caller stakes `checkBond`: it comes
     ///         back with a reward when the answer is yes, and is forfeited when the answer is no, so asking
     ///         about healthy loans to learn something about them costs money every time.
@@ -426,7 +490,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
         _accrueDebt(p, borrower);
         _sharePosition(p, borrower);
 
-        ebool crossed = _overLimit(p, price);
+        (, uint16 liquidationLtv, ) = limitsNow();
+        ebool crossed = _overLimit(p, price, liquidationLtv);
         FHE.allowThis(crossed);
         FHE.makePubliclyDecryptable(crossed);
 
@@ -434,7 +499,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
             crossed: crossed,
             price: price,
             openedAt: uint64(block.timestamp),
-            keeper: msg.sender
+            keeper: msg.sender,
+            ltvBps: liquidationLtv
         });
         emit HealthCheckOpened(borrower, msg.sender, price);
     }
@@ -442,7 +508,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// @notice Settle a health check with the decrypted bit and the key management service's signatures.
     /// @dev The public bit says the loan was over its limit when the check was opened. The borrower may have
     ///      repaid or added collateral since, so the limit is tested again here, under encryption, at the
-    ///      price of the check, and the liquidation only takes effect if the loan is still over. A borrower
+    ///      price and the limit of the check, and the liquidation only takes effect if the loan is still over. A borrower
     ///      who fixed the loan in time loses nothing, and nobody learns which of the two happened.
     function resolveHealth(address borrower, bool crossed, bytes calldata decryptionProof) external nonReentrant {
         HealthCheck memory c = _checks[borrower];
@@ -461,7 +527,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
             return;
         }
 
-        _liquidate(_positions[borrower], borrower, c.price);
+        _liquidate(_positions[borrower], borrower, c.price, c.ltvBps);
 
         uint256 reward = keeperReward < keeperPot ? keeperReward : keeperPot;
         keeperPot -= reward;
@@ -604,8 +670,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
     /// Takes shares worth the debt plus the penalty, at the price of the check, and clears the debt. What is
     /// left of the collateral stays the borrower's. If the collateral is worth less than that, all of it goes.
-    function _liquidate(Position storage p, address borrower, uint64 price) private {
-        ebool stillOver = _overLimit(p, price);
+    function _liquidate(Position storage p, address borrower, uint64 price, uint16 ltvBps) private {
+        ebool stillOver = _overLimit(p, price, ltvBps);
 
         euint128 wanted = FHE.div(
             FHE.mul(FHE.asEuint128(p.debt), PRICE_UNIT * (BPS + penaltyBps)),
@@ -627,9 +693,9 @@ contract PrivityMarket is ZamaMultiChainConfig {
         _shareTotals();
     }
 
-    /// debt * PRICE_UNIT * BPS > collateral * price * liquidationLtvBps
-    function _overLimit(Position storage p, uint64 price) private returns (ebool) {
-        return FHE.gt(_scaled(FHE.asEuint128(p.debt)), _value(p.collateral, price, liquidationLtvBps));
+    /// debt * PRICE_UNIT * BPS > collateral * price * ltvBps
+    function _overLimit(Position storage p, uint64 price, uint16 ltvBps) private returns (ebool) {
+        return FHE.gt(_scaled(FHE.asEuint128(p.debt)), _value(p.collateral, price, ltvBps));
     }
 
     function _scaled(euint128 debt) private returns (euint128) {

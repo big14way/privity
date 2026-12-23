@@ -23,9 +23,27 @@ const READING_GAP = 3600;
 /** Seized shares are sold 3% under the price. */
 const SALE = { saleDiscountBps: 300 };
 /** The older tests run without interest, so their amounts are exact. */
-const NO_INTEREST = { borrowRateBps: 0, reserveBps: 0, readingGap: READING_GAP, readingLife: 7 * DAY, ...SALE };
+/** A flat rate: nothing is added as more of the pool is lent out. */
+const FLAT = { slopeBps: 0, kinkBand: 10, jumpBps: 0 };
+const NO_INTEREST = { baseRateBps: 0, ...FLAT, reserveBps: 0, readingGap: READING_GAP, readingLife: 7 * DAY, ...SALE };
 /** Borrowers pay 8% a year; a tenth of it stays in the pool as a buffer. */
-const INTEREST = { borrowRateBps: 800, reserveBps: 1000, readingGap: READING_GAP, readingLife: 400 * DAY, ...SALE };
+const INTEREST = {
+  baseRateBps: 800,
+  ...FLAT,
+  reserveBps: 1000,
+  readingGap: READING_GAP,
+  readingLife: 400 * DAY,
+  ...SALE,
+};
+
+/** Exchange open: borrow to 50%, liquidated past 60%. Closed: borrow to 40%, liquidated past 75%. 5% penalty. */
+const LIMITS = {
+  maxLtvBps: 5000,
+  liquidationLtvBps: 6000,
+  closedMaxLtvBps: 4000,
+  closedLiquidationLtvBps: 7500,
+  penaltyBps: 500,
+};
 
 type Address = `0x${string}`;
 
@@ -37,7 +55,7 @@ void describe('PrivityMarket', async function () {
 
   // 50% to borrow, 60% to be liquidated, 5% penalty, one share costs $450.
   // The lender has put $50,000 in the pool; Alice holds 100 shares and no dollars.
-  async function deploy(terms = NO_INTEREST) {
+  async function deploy(terms = NO_INTEREST, limits = LIMITS) {
     const tsla = await viem.deployContract('MockERC20', ['Tesla (Mock)', 'TSLAMock', 18]);
     const usdc = await viem.deployContract('MockERC20', ['USD Coin (Mock)', 'USDCMock', 6]);
     const stock = await viem.deployContract('ConfidentialWrapper', [tsla.address, 'Confidential Tesla', 'cTSLAMock']);
@@ -47,9 +65,7 @@ void describe('PrivityMarket', async function () {
       stock.address,
       dollar.address,
       source.address,
-      5000,
-      6000,
-      500,
+      limits,
       PRICE_AGE,
       CHECK_WINDOW,
       BOND,
@@ -367,7 +383,7 @@ void describe('PrivityMarket', async function () {
   });
 
   void it('interest alone can take a loan over its limit, and then it is liquidated', async function () {
-    const w = await deploy({ ...INTEREST, borrowRateBps: 10_000 }); // 100% a year, to keep the wait short
+    const w = await deploy({ ...INTEREST, baseRateBps: 10_000 }); // 100% a year, to keep the wait short
     await openLoan(w, 2250n); // at the 50% limit; 60% is $2,700
     await w.market.write.fundKeeperPot({ value: REWARD });
 
@@ -607,5 +623,163 @@ void describe('PrivityMarket', async function () {
       assert.ok(total < 20_000_000 / 2, `${name} uses ${String(total)} HCU`);
       assert.ok(depth < 5_000_000, `${name} is ${String(depth)} HCU deep`);
     }
+  });
+
+  // ----------------------------------------------------------------------------------------------
+  // Market hours
+  // ----------------------------------------------------------------------------------------------
+
+  void it('while the exchange is closed less can be borrowed, and the full limit comes back when it opens', async function () {
+    const w = await deploy();
+    await act(w, 'deposit', 10n * SHARES); // worth $4,500
+    assert.deepEqual(await w.market.read.limitsNow(), [5000, 6000, true]);
+
+    await w.source.write.setMarketOpen([false]);
+    assert.deepEqual(await w.market.read.limitsNow(), [4000, 7500, false]);
+
+    await act(w, 'borrow', 2000n * DOLLARS); // fine by day, over the $1,800 limit now
+    assert.equal((await position(w)).debt, 0n);
+    await act(w, 'borrow', 1800n * DOLLARS);
+    assert.equal((await position(w)).debt, 1800n * DOLLARS);
+
+    await w.source.write.setMarketOpen([true]);
+    await act(w, 'borrow', 400n * DOLLARS); // $2,200 of $2,250
+    assert.equal((await position(w)).debt, 2200n * DOLLARS);
+  });
+
+  void it('while the exchange is closed collateral is held to the lower limit too', async function () {
+    const w = await deploy();
+    await openLoan(w, 1800n); // by day 8 shares cover it, closed it takes all 10
+
+    await w.source.write.setMarketOpen([false]);
+    await act(w, 'withdraw', 1n * SHARES);
+    assert.equal((await position(w)).collateral, 10n * SHARES);
+
+    await w.source.write.setMarketOpen([true]);
+    await act(w, 'withdraw', 2n * SHARES);
+    assert.equal((await position(w)).collateral, 8n * SHARES);
+  });
+
+  void it('while the exchange is closed a loan has to be further over before it is liquidated', async function () {
+    const w = await deploy();
+    await openLoan(w, 2000n);
+    await w.source.write.setMarketOpen([false]);
+
+    // 10 shares at $300 are worth $3,000. The debt is 66.7% of that: over the 60% limit of the day, under
+    // the 75% limit of the night.
+    await w.source.write.setPrice([300n * PRICE]);
+    const early = await openCheck(w);
+    assert.equal(early.crossed, false);
+    await w.market.write.resolveHealth([alice.account.address, false, early.proof], { account: keeper.account });
+    assert.deepEqual(await position(w), { collateral: 10n * SHARES, debt: 2000n * DOLLARS });
+    assert.equal(await w.market.read.keeperPot(), BOND);
+
+    // At $260 the debt is 76.9% of the collateral: over the night limit as well.
+    await w.source.write.setPrice([260n * PRICE]);
+    const late = await openCheck(w);
+    assert.equal(late.crossed, true);
+    await w.market.write.resolveHealth([alice.account.address, true, late.proof], { account: keeper.account });
+
+    // $2,000 + 5% = $2,100 = 8.076923 shares at $260.
+    assert.deepEqual(await position(w), { collateral: 1_923_077n, debt: 0n });
+  });
+
+  void it('a check is settled at the limit that was in force when it was opened', async function () {
+    // Opened by night at 66.7%: not over, and it stays "not over" although the exchange opens before settlement.
+    const night = await deploy();
+    await openLoan(night, 2000n);
+    await night.source.write.setMarketOpen([false]);
+    await night.source.write.setPrice([300n * PRICE]);
+    const first = await openCheck(night);
+    assert.equal(first.crossed, false);
+    assert.equal((await night.market.read.openCheck([alice.account.address]))[4], 7500);
+    await night.source.write.setMarketOpen([true]);
+    await night.market.write.resolveHealth([alice.account.address, false, first.proof], { account: keeper.account });
+    assert.deepEqual(await position(night), { collateral: 10n * SHARES, debt: 2000n * DOLLARS });
+
+    // Opened by day at 66.7%: over, and the liquidation goes through although the exchange closes meanwhile.
+    const day = await deploy();
+    await openLoan(day, 2000n);
+    await day.source.write.setPrice([300n * PRICE]);
+    const second = await openCheck(day);
+    assert.equal(second.crossed, true);
+    assert.equal((await day.market.read.openCheck([alice.account.address]))[4], 6000);
+    await day.source.write.setMarketOpen([false]);
+    await day.market.write.resolveHealth([alice.account.address, true, second.proof], { account: keeper.account });
+    assert.deepEqual(await position(day), { collateral: 3n * SHARES, debt: 0n });
+  });
+
+  void it('cannot be deployed with night limits that are looser to borrow, tighter to liquidate, or not covered', async function () {
+    await assert.rejects(deploy(NO_INTEREST, { ...LIMITS, closedMaxLtvBps: 5500 }), /BadConfig/);
+    await assert.rejects(deploy(NO_INTEREST, { ...LIMITS, closedMaxLtvBps: 0 }), /BadConfig/);
+    await assert.rejects(deploy(NO_INTEREST, { ...LIMITS, closedLiquidationLtvBps: 5900 }), /BadConfig/);
+    // A loan at 96% of its collateral cannot also pay a 5% penalty out of it.
+    await assert.rejects(deploy(NO_INTEREST, { ...LIMITS, closedLiquidationLtvBps: 9600 }), /BadConfig/);
+  });
+
+  // ----------------------------------------------------------------------------------------------
+  // A borrow rate that follows how much of the pool is lent out
+  // ----------------------------------------------------------------------------------------------
+
+  /** 2% a year with nothing lent out, 0.75% more per tenth lent out, and 6% more per tenth past eight tenths. */
+  const CURVE = { ...INTEREST, baseRateBps: 200, slopeBps: 75, kinkBand: 8, jumpBps: 600 };
+
+  void it('the borrow rate follows the public reading of the pool, and jumps past eight tenths', async function () {
+    const w = await deploy(CURVE);
+    await openBigLoan(w);
+    assert.equal(await w.market.read.borrowRateBps(), 200n); // no reading yet
+
+    assert.equal((await readUtilisation(w)).band, 4);
+    assert.equal(await w.market.read.borrowRateBps(), 500n); // 2% + 4 x 0.75%
+    assert.equal(await w.market.read.supplyRateBps(), 180n); // 5% x 40% x 90%
+
+    // The lender takes $28,000 back: $20,000 of the $22,000 left is lent out, nine tenths.
+    await w.market.write.withdrawSupply(await encrypted(w.market.address, lender.account.address, 28_000n * DOLLARS), {
+      account: lender.account,
+    });
+    await networkHelpers.time.increase(READING_GAP);
+    assert.equal((await readUtilisation(w)).band, 9);
+    assert.equal(await w.market.read.borrowRateBps(), 1475n); // 2% + 9 x 0.75% + 1 x 6%
+
+    // From here the debt grows at 14.75% a year: $20,000 becomes about $20,590 in a fifth of a year.
+    await act(w, 'repay', 0n);
+    const before = (await position(w)).debt;
+    await networkHelpers.time.increase(FIFTH);
+    await act(w, 'repay', 0n);
+    const grown = Number((await position(w)).debt - before) / 1e6;
+    assert.ok(grown > 589 && grown < 592, String(grown));
+  });
+
+  void it('cannot be deployed with a rate curve that tops 100% a year', async function () {
+    await assert.rejects(deploy({ ...CURVE, jumpBps: 5000 }), /BadConfig/); // 2% + 7.5% + 2 x 50%
+    await assert.rejects(deploy({ ...CURVE, kinkBand: 11 }), /BadConfig/);
+  });
+
+  // ----------------------------------------------------------------------------------------------
+  // What an observer can measure
+  // ----------------------------------------------------------------------------------------------
+
+  void it('a refused loan and a granted one cost the same computation and emit the same events', async function () {
+    const w = await deploy(INTEREST);
+    await openLoan(w, 1000n);
+
+    const granted = await act(w, 'borrow', 500n * DOLLARS);
+    const refused = await act(w, 'borrow', 5000n * DOLLARS);
+    assert.ok(about((await position(w)).debt, 1500), 'only the $500 was lent');
+
+    const [a, b] = [await fhevm.computeTransactionHCU(granted), await fhevm.computeTransactionHCU(refused)];
+    assert.equal(a.globalHCU, b.globalHCU);
+    assert.equal(a.maxHCUDepth, b.maxHCUDepth);
+
+    const [ra, rb] = [
+      await publicClient.getTransactionReceipt({ hash: granted }),
+      await publicClient.getTransactionReceipt({ hash: refused }),
+    ];
+    assert.equal(ra.status, 'success');
+    assert.equal(rb.status, 'success');
+    assert.deepEqual(
+      ra.logs.map((l) => l.topics[0]),
+      rb.logs.map((l) => l.topics[0]),
+    );
   });
 });

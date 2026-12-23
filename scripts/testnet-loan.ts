@@ -31,7 +31,17 @@ import {
   steps,
   walletFor,
 } from './lib/chain.ts';
-import { BOND, PRICE, PRICE_SOURCE_ARGS, REWARD, STOCK_UNDERLYING_ARGS, marketArgs, stockArgs } from './lib/terms.ts';
+import {
+  BOND,
+  CALENDAR_ARGS,
+  PRICE,
+  REWARD,
+  VENUS_ORACLE,
+  VENUS_TSLAB,
+  marketArgs,
+  priceSourceArgs,
+  stockArgs,
+} from './lib/terms.ts';
 
 const SHARES = 1_000_000n;
 const DOLLARS = 1_000_000n;
@@ -45,8 +55,12 @@ const stranger = privateKeyToAccount(generatePrivateKey());
 
 const market = artifact('PrivityMarket').abi;
 const wrapper = artifact('ConfidentialWrapper').abi;
-const erc20 = artifact('mocks/MockERC20').abi;
-const source = artifact('TestnetPriceSource').abi;
+const source = artifact('VenusPriceSource').abi;
+// The test Tesla token is Venus Protocol's own deployment; these are the two calls used on it.
+const tslab = parseAbi([
+  'function faucet(uint256 amount)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+]);
 // Zama's test dollar is its own deployment; these are the three calls used on its ordinary side.
 const usdc = parseAbi([
   'function mint(address to, uint256 amount)',
@@ -62,6 +76,8 @@ interface Deployment {
   dollar: Hex;
   dollarUnderlying: Hex;
   priceSource: Hex;
+  calendar: Hex;
+  venusOracle: Hex;
   deployer: Hex;
 }
 
@@ -77,23 +93,18 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
   d = JSON.parse(readFileSync('docs/deployment.json', 'utf8')) as Deployment;
   console.log(`using the market at ${d.market}`);
 } else {
-  const stockUnderlying = await deploy(
-    'deploy the test stock (an ordinary token anyone can mint)',
-    deployer,
-    'mocks/MockERC20',
-    STOCK_UNDERLYING_ARGS,
-  );
   const stock = await deploy(
-    'deploy its confidential wrapper',
+    "deploy the confidential wrapper of Venus's test Tesla token",
     deployer,
     'ConfidentialWrapper',
-    stockArgs(stockUnderlying),
+    stockArgs(VENUS_TSLAB),
   );
+  const calendar = await deploy('deploy the US market calendar', deployer, 'UsEquityCalendar', CALENDAR_ARGS);
   const priceSource = await deploy(
-    'deploy the testnet price source (a stand-in)',
+    "deploy the price source that reads Venus's oracle",
     deployer,
-    'TestnetPriceSource',
-    PRICE_SOURCE_ARGS,
+    'VenusPriceSource',
+    priceSourceArgs(calendar),
   );
   // The market's terms are in scripts/lib/terms.ts.
   const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', marketArgs(stock, priceSource));
@@ -102,10 +113,12 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     chainId: 97,
     market: marketAddress,
     stock,
-    stockUnderlying,
+    stockUnderlying: VENUS_TSLAB,
     dollar: ZAMA_CUSDC,
     dollarUnderlying: ZAMA_USDC,
     priceSource,
+    calendar,
+    venusOracle: VENUS_ORACLE,
     deployer: deployer.address,
   };
   mkdirSync('docs', { recursive: true });
@@ -191,7 +204,7 @@ async function healthCheck(step: string, expected: boolean) {
     abi: market,
     functionName: 'openCheck',
     args: [borrower.address],
-  })) as [Hex, bigint, bigint, Hex];
+  })) as [Hex, bigint, bigint, Hex, number];
   const t0 = Date.now();
   const bit = await decryptPublicBit(handle);
   steps.push({
@@ -213,12 +226,29 @@ async function healthCheck(step: string, expected: boolean) {
 // Set-up: a price, a funded pool, a borrower holding confidential stock
 // ---------------------------------------------------------------------------------------------------
 
-await send('set the share price to $450', deployer, {
-  address: d.priceSource,
-  abi: source,
-  functionName: 'setBasePrice',
-  args: [450n * PRICE],
+// The price is Venus's, and the limits depend on whether the US exchanges are open right now. The amounts
+// below were chosen so that every step has the same outcome by day and by night.
+const [price0] = (await publicClient.readContract({
+  address: d.market,
+  abi: market,
+  functionName: 'currentPrice',
+})) as [bigint, boolean];
+const [maxLtv, liquidationLtv, marketOpen] = (await publicClient.readContract({
+  address: d.market,
+  abi: market,
+  functionName: 'limitsNow',
+})) as [number, number, boolean];
+steps.push({
+  step: "the public terms at the start: Venus's price for the stock, and the limits in force",
+  result: {
+    pricePerShare: Number(price0) / 1e8,
+    usMarketOpen: marketOpen,
+    borrowLimitPercent: maxLtv / 100,
+    liquidationLimitPercent: liquidationLtv / 100,
+  },
 });
+console.log(`price $${String(Number(price0) / 1e8)}, US market ${marketOpen ? 'open' : 'closed'}`);
+expect('price from Venus', price0, 400n * PRICE);
 
 await send(
   'lender mints test dollars',
@@ -262,15 +292,15 @@ await publicClient.waitForTransactionReceipt({ hash: fundHash });
 console.log(`borrower ${borrower.address}`);
 
 await send(
-  'borrower mints 100 test shares',
+  "borrower takes 100 test shares from Venus's faucet",
   borrower,
-  { address: d.stockUnderlying, abi: erc20, functionName: 'mint', args: [borrower.address, 100n * WHOLE_STOCK] },
+  { address: d.stockUnderlying, abi: tslab, functionName: 'faucet', args: [100n * WHOLE_STOCK] },
   true,
 );
 await send(
   'borrower approves the wrapper',
   borrower,
-  { address: d.stockUnderlying, abi: erc20, functionName: 'approve', args: [d.stock, 100n * WHOLE_STOCK] },
+  { address: d.stockUnderlying, abi: tslab, functionName: 'approve', args: [d.stock, 100n * WHOLE_STOCK] },
   true,
 );
 await send('borrower wraps 100 shares into confidential stock', borrower, {
@@ -296,11 +326,12 @@ await send(
 // The loan
 // ---------------------------------------------------------------------------------------------------
 
-await act('deposit 10 shares as collateral (encrypted)', 'deposit', 10n * SHARES);
-await act('borrow $2,000 (encrypted)', 'borrow', 2000n * DOLLARS);
+// 11 shares at $400 are worth $4,400. $1,900 is inside the limit by day (60%) and by night (50%).
+await act('deposit 11 shares as collateral (encrypted)', 'deposit', 11n * SHARES);
+await act('borrow $1,900 (encrypted)', 'borrow', 1900n * DOLLARS);
 let p = await readPosition('borrower reads their own position');
-expect('collateral', p.collateral, 10n * SHARES);
-expect('debt', p.debt, 2000n * DOLLARS);
+expect('collateral', p.collateral, 11n * SHARES);
+expect('debt', p.debt, 1900n * DOLLARS);
 
 const dollarsHeld = await tokenBalance(d.dollar, borrower);
 const sharesHeld = await tokenBalance(d.stock, borrower);
@@ -309,8 +340,8 @@ steps.push({
   by: borrower.address,
   result: { confidentialDollars: Number(dollarsHeld) / 1e6, confidentialShares: Number(sharesHeld) / 1e6 },
 });
-expect('dollars received', dollarsHeld, 2000n * DOLLARS);
-expect('shares left', sharesHeld, 90n * SHARES);
+expect('dollars received', dollarsHeld, 1900n * DOLLARS);
+expect('shares left', sharesHeld, 89n * SHARES);
 
 const debtHandle = (await position()).debt;
 for (const [who, account] of [
@@ -328,7 +359,7 @@ for (const [who, account] of [
 }
 
 // Lenders are paid on the lent-out share of the pool. That share is encrypted, so anyone may ask the market to
-// read it in tenths, rounded down: $2,000 of $10,000 is 2.
+// read it in tenths, rounded down: $1,900 of $10,000 is 1. The borrow rate follows that number.
 await send('anyone asks how much of the pool is lent out', deployer, {
   address: d.market,
   abi: market,
@@ -353,47 +384,77 @@ await send('anyone asks how much of the pool is lent out', deployer, {
     abi: market,
     functionName: 'supplyRateBps',
   })) as bigint;
+  const borrowRateBps = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'borrowRateBps',
+  })) as bigint;
   steps.push({
-    step: 'the one public number about the pool: tenths lent out, and what lenders earn on it',
+    step: 'the one public number about the pool: tenths lent out, and the two rates that follow from it',
     seconds: (Date.now() - t0) / 1000,
-    result: { tenthsLentOut: band.value, borrowRatePercent: 8, supplyRatePercent: Number(supplyRateBps) / 100 },
+    result: {
+      tenthsLentOut: band.value,
+      borrowRatePercent: Number(borrowRateBps) / 100,
+      supplyRatePercent: Number(supplyRateBps) / 100,
+    },
   });
   console.log(`tenths lent out: ${String(band.value)}; lenders earn ${String(Number(supplyRateBps) / 100)}%`);
-  if (band.value !== 2) throw new Error('expected 2 tenths lent out');
-  if (supplyRateBps !== 144n) throw new Error('expected lenders to earn 1.44%');
+  if (band.value !== 1) throw new Error('expected 1 tenth lent out');
+  // 2% + 1 x 0.75% = 2.75% for borrowers; 2.75% x 10% x 90% = 0.2475% for lenders, rounded down.
+  if (borrowRateBps !== 275n) throw new Error('expected borrowers to pay 2.75%');
+  if (supplyRateBps !== 24n) throw new Error('expected lenders to earn 0.24%');
 }
 
-await act('borrow $500 more, past the limit (encrypted)', 'borrow', 500n * DOLLARS);
+// The limit on $4,400 of collateral is $2,640 by day and $2,200 by night. $800 more would make the debt $2,700:
+// over both.
+await act('borrow $800 more, past the limit (encrypted)', 'borrow', 800n * DOLLARS);
 p = await readPosition('position after the refused borrow: the same debt, plus interest since it was taken');
-expectJustOver('debt after the refused borrow', p.debt, 2000n * DOLLARS);
-if (p.debt === 2000n * DOLLARS) throw new Error('no interest was added to the debt');
+expectJustOver('debt after the refused borrow', p.debt, 1900n * DOLLARS);
+if (p.debt === 1900n * DOLLARS) throw new Error('no interest was added to the debt');
 
 await act('repay $500 (encrypted)', 'repay', 500n * DOLLARS);
 await act('borrow $500 again (encrypted)', 'borrow', 500n * DOLLARS);
+// The 10 shares that stay are worth $4,000, which covers $1,900 by day and by night.
 await act('withdraw 1 share of collateral (encrypted)', 'withdraw', 1n * SHARES);
 p = await readPosition('position after repaying, borrowing again and withdrawing');
-expect('collateral', p.collateral, 9n * SHARES);
-expectJustOver('debt', p.debt, 2000n * DOLLARS);
+expect('collateral', p.collateral, 10n * SHARES);
+expectJustOver('debt', p.debt, 1900n * DOLLARS);
 
-await healthCheck('health check at $450', false);
-await send('the share price falls to $300', deployer, {
-  address: d.priceSource,
-  abi: source,
-  functionName: 'setBasePrice',
-  args: [300n * PRICE],
-});
-await healthCheck('health check at $300', true);
+await healthCheck('health check at $400', false);
 
-// $2,000 and a little interest, plus the 5% penalty, is just over $2,100: just over 7 shares at $300. Just
-// under two shares stay with the borrower.
+// Venus's testnet price does not move, so the price source lets anyone run a drill: a fall of up to 60% for
+// 15 minutes. At $220 the 10 shares are worth $2,200 and the debt is 86% of that: over the limit by day (70%)
+// and by night (80%).
+const fall = () =>
+  send('drill: anyone makes the share price fall 45%, to $220, for 15 minutes', deployer, {
+    address: d.priceSource,
+    abi: source,
+    functionName: 'simulateFall',
+    args: [4500],
+  });
+await fall();
+await healthCheck('health check at $220', true);
+
+// $1,900 and a little interest, plus the 10% penalty, is just over $2,090: just over 9.5 shares at $220. Just
+// under half a share stays with the borrower.
 p = await readPosition('position after liquidation');
-expectJustUnder('collateral left', p.collateral, 2n * SHARES);
+expectJustUnder('collateral left', p.collateral, SHARES / 2n);
 expect('debt left', p.debt, 0n);
 
 await act('withdraw the shares that are left (encrypted)', 'withdraw', p.collateral);
-expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, borrower), 93n * SHARES);
+expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, borrower), 90n * SHARES + SHARES / 2n);
 
-// The market now holds about 7 shares where the pool held a $2,000 loan. Anyone may buy them with dollars at
+// The sale below is priced during the drill, so start the 15 minutes again if they are about to run out.
+{
+  const until = (await publicClient.readContract({
+    address: d.priceSource,
+    abi: source,
+    functionName: 'fallUntil',
+  })) as bigint;
+  if (Number(until) - Date.now() / 1000 < 300) await fall();
+}
+
+// The market now holds about 9.5 shares where the pool held a $1,900 loan. Anyone may buy them with dollars at
 // 3% under the price; the buyer asks for far more than there is and gets what is for sale.
 {
   const [salePrice] = (await publicClient.readContract({
@@ -401,11 +462,11 @@ expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, bor
     abi: market,
     functionName: 'salePrice',
   })) as [bigint, boolean];
-  expect('sale price', salePrice, 291n * PRICE);
+  expect('sale price', salePrice, 21_340_000_000n); // $213.40
   const sharesBefore = await tokenBalance(d.stock, deployer);
   const dollarsBefore = await tokenBalance(d.dollar, deployer);
 
-  await send('a buyer asks for 50 seized shares at $291, 3% under the price (encrypted)', deployer, {
+  await send('a buyer asks for 50 seized shares at $213.40, 3% under the price (encrypted)', deployer, {
     address: d.market,
     abi: market,
     functionName: 'buySeized',
@@ -417,11 +478,11 @@ expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, bor
   steps.push({
     step: 'the buyer reads their own balances: they got what was for sale and paid for that much',
     by: deployer.address,
-    result: { sharesBought: Number(bought) / 1e6, dollarsPaid: Number(paid) / 1e6, pricePerShare: 291 },
+    result: { sharesBought: Number(bought) / 1e6, dollarsPaid: Number(paid) / 1e6, pricePerShare: 213.4 },
   });
   console.log(`bought ${String(Number(bought) / 1e6)} shares for $${String(Number(paid) / 1e6)}`);
-  expectJustOver('shares bought', bought, 7n * SHARES);
-  expectJustOver('dollars paid', paid, 2037n * DOLLARS);
+  expectJustOver('shares bought', bought, 9_500_000n);
+  expectJustOver('dollars paid', paid, 2_027_300_000n); // 9.5 shares at $213.40
 
   const [forSale, proceeds] = (await publicClient.readContract({
     address: d.market,
@@ -436,7 +497,7 @@ expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, bor
     result: { sharesStillForSale: Number(left) / 1e6, saleProceedsDollars: Number(cameIn) / 1e6 },
   });
   expect('shares still for sale', left, 0n);
-  if (cameIn < 2000n * DOLLARS) throw new Error('the sale brought in less than the debt written off');
+  if (cameIn < 1900n * DOLLARS) throw new Error('the sale brought in less than the debt written off');
 }
 
 // The lender's balance is brought up to date when they next act; supplying nothing is enough.
@@ -515,9 +576,9 @@ steps.push({
 });
 
 await send(
-  'set the share price back to $450',
+  "drill over: anyone ends the fall, and the price is Venus's again",
   deployer,
-  { address: d.priceSource, abi: source, functionName: 'setBasePrice', args: [450n * PRICE] },
+  { address: d.priceSource, abi: source, functionName: 'endFall' },
   true,
 );
 

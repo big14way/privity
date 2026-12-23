@@ -10,23 +10,28 @@ import { verifyContract } from '@nomicfoundation/hardhat-verify/verify';
 import hre from 'hardhat';
 import type { Hex } from 'viem';
 
-import { PRICE_SOURCE_ARGS, STOCK_UNDERLYING_ARGS, marketArgs, stockArgs } from './lib/terms.ts';
+import { CALENDAR_ARGS, marketArgs, priceSourceArgs, stockArgs } from './lib/terms.ts';
 
 const d = JSON.parse(readFileSync('docs/deployment.json', 'utf8')) as {
   market: Hex;
   stock: Hex;
   stockUnderlying: Hex;
   priceSource: Hex;
+  calendar: Hex;
 };
 
 const contracts = [
-  { contract: 'contracts/mocks/MockERC20.sol:MockERC20', address: d.stockUnderlying, args: STOCK_UNDERLYING_ARGS },
   {
     contract: 'contracts/ConfidentialWrapper.sol:ConfidentialWrapper',
     address: d.stock,
     args: stockArgs(d.stockUnderlying),
   },
-  { contract: 'contracts/TestnetPriceSource.sol:TestnetPriceSource', address: d.priceSource, args: PRICE_SOURCE_ARGS },
+  { contract: 'contracts/UsEquityCalendar.sol:UsEquityCalendar', address: d.calendar, args: CALENDAR_ARGS },
+  {
+    contract: 'contracts/VenusPriceSource.sol:VenusPriceSource',
+    address: d.priceSource,
+    args: priceSourceArgs(d.calendar),
+  },
   {
     contract: 'contracts/PrivityMarket.sol:PrivityMarket',
     address: d.market,
