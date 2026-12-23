@@ -5,6 +5,8 @@ import { createPublicClient, createWalletClient, http, isAddress, parseEther } f
 import { privateKeyToAccount } from 'viem/accounts';
 import { bscTestnet } from 'viem/chains';
 
+import { gasPriceAtLeast } from '@/lib/chain';
+
 export const runtime = 'nodejs';
 
 const RPC = process.env.NEXT_PUBLIC_BSC_TESTNET_RPC ?? 'https://bsc-testnet-rpc.publicnode.com';
@@ -45,7 +47,8 @@ export async function POST(request: Request) {
     }
 
     const wallet = createWalletClient({ account, chain: bscTestnet, transport });
-    const hash = await wallet.sendTransaction({ to: address, value: DRIP });
+    const reported = await reader.getGasPrice().catch(() => 0n);
+    const hash = await wallet.sendTransaction({ to: address, value: DRIP, gasPrice: gasPriceAtLeast(reported) });
     await reader.waitForTransactionReceipt({ hash, timeout: 60_000 });
     recent.push(now);
     hits.set(ip, recent);

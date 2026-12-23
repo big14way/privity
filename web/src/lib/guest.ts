@@ -4,9 +4,10 @@
 
 import { type Address, type Hex, createWalletClient, getAddress, hexToBigInt, http, isHex, numberToHex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { getGasPrice } from 'viem/actions';
 import { createConnector } from 'wagmi';
 
-import { RPC_URL, chain } from './chain';
+import { RPC_URL, chain, gasPriceAtLeast } from './chain';
 
 const SLOT = 'privity.guest-key';
 const CONNECTED = 'privity.guest-connected';
@@ -109,11 +110,13 @@ export function guest() {
             }
             case 'eth_sendTransaction': {
               const tx = p[0] as RpcTransaction;
+              const reported = await getGasPrice(wallet).catch(() => 0n);
               return wallet.sendTransaction({
                 to: tx.to,
                 data: tx.data,
                 value: tx.value ? hexToBigInt(tx.value) : undefined,
                 gas: tx.gas ? hexToBigInt(tx.gas) : undefined,
+                gasPrice: gasPriceAtLeast(reported),
               });
             }
             default:
