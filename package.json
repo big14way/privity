@@ -40,7 +40,9 @@
     "test:coverage": "hardhat test --coverage",
     "loan:testnet": "node scripts/testnet-loan.ts",
     "verify:testnet": "BSC_TESTNET_RPC_URL=${BSC_TESTNET_RPC_URL:-https://bsc-testnet-rpc.publicnode.com} BSC_TESTNET_PRIVATE_KEY=${BSC_TESTNET_PRIVATE_KEY:-0x0000000000000000000000000000000000000000000000000000000000000001} hardhat run scripts/verify-testnet.ts --network bscTestnet",
-    "export:web": "node scripts/export-web.ts"
+    "export:web": "node scripts/export-web.ts",
+    "web:install": "npm --prefix web install",
+    "web:dev": "npm --prefix web run dev"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",
