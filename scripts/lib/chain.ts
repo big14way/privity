@@ -145,6 +145,17 @@ export async function decryptPublicBit(handle: Hex) {
   return { value: res.clearValues[0].value, proof: res.checkSignaturesArgs.decryptionProof };
 }
 
+/** Decrypts a publicly decryptable small number and returns it with the key management service's signatures. */
+export async function decryptPublicNumber(handle: Hex) {
+  const res = (await retry('public decryption', () =>
+    fhevm.decryptPublicValuesWithSignatures({ encryptedValues: [handle] }),
+  )) as unknown as {
+    clearValues: readonly { value: number | bigint }[];
+    checkSignaturesArgs: { decryptionProof: Hex };
+  };
+  return { value: Number(res.clearValues[0].value), proof: res.checkSignaturesArgs.decryptionProof };
+}
+
 /** Why a refused decryption was refused, in one line. */
 export async function refusal(run: () => Promise<unknown>): Promise<string | undefined> {
   try {

@@ -1,96 +1,96 @@
 {
   "network": "BNB Smart Chain testnet (chain 97)",
   "relayer": "https://relayer.testnet.zama.org",
-  "ranAt": "2026-12-23T10:30:01.521Z",
+  "ranAt": "2026-12-23T11:21:39.471Z",
   "contracts": {
     "network": "BNB Smart Chain testnet",
     "chainId": 97,
-    "market": "0x0523a88ad2652d528e7b37c77f917fc407eee6d3",
-    "stock": "0x23678bf3e79620ccaf1f5a32c00e23265ebaa0e7",
-    "stockUnderlying": "0x9159fc690a2fdd3e78074e8fc676e98327e1f664",
+    "market": "0x935847901b9bc37078e75e745f9c77af4379c54d",
+    "stock": "0xee98e2bba6b093eed92a256b687d2b9fbea2659a",
+    "stockUnderlying": "0xe57c587257bd122588609b1e816194afec026ed9",
     "dollar": "0xbD875FBC6048461f703691793049Da082CeF9e78",
     "dollarUnderlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
-    "priceSource": "0xa074389790e3955b5b6cc0ee780a19c7f6031b2b",
+    "priceSource": "0x0637bd95899d5282bd1c6e8288f9b5823b64cd22",
     "deployer": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94"
   },
-  "borrower": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-  "totalSeconds": 206.535,
-  "tbnbSpent": "0.002539",
+  "borrower": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+  "totalSeconds": 233.058,
+  "tbnbSpent": "0.002534",
   "steps": [
     {
       "step": "deploy the test stock (an ordinary token anyone can mint)",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0xe002488b5412b496ec79084a8d14af3461888d8e7d0e554c0b9ac3a5aeaa9785",
-      "gasUsed": "933408",
-      "seconds": 5.829
+      "tx": "0x83dd17f19ac30f887579a081ed2a34905557ff6c3291f3115278164c07cdc640",
+      "gasUsed": "520898",
+      "seconds": 5.806
     },
     {
       "step": "deploy its confidential wrapper",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x06862e022efcc5c5e0250d875673618aed640864a02813c417fdd541df80005d",
-      "gasUsed": "4177587",
-      "seconds": 2.789
+      "tx": "0x661a11296026bfd76862a6bc3f0ea4496d8af4b5285ef3fb7148a4907047d183",
+      "gasUsed": "2485439",
+      "seconds": 6.187
     },
     {
       "step": "deploy the testnet price source (a stand-in)",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0xe9eec83f55d95a40157cf4f30f7183ea5ff8b769af9ca2bcd77a0e7006d2ef5d",
-      "gasUsed": "551458",
-      "seconds": 2.102
+      "tx": "0x8bfff5e7aa5c387935ef06708c7c304f4331b88fd4b1cd44e0d3cbc7de470aac",
+      "gasUsed": "350304",
+      "seconds": 1.97
     },
     {
       "step": "deploy the market",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0xeac6a3eb781cd19659f14be0b2546099824facc8dc076c5b85fef20976f230d7",
-      "gasUsed": "4186891",
-      "seconds": 5.884
+      "tx": "0x90460542ae1b4c7d322650e417d64f82cc891d851e9758edddb993c2dd0fab93",
+      "gasUsed": "3456223",
+      "seconds": 5.985
     },
     {
       "step": "set the share price to $450",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x12d851a135432a86869149e8fd065205f82b3bdee4cd81001b14c52eba7eff8b",
-      "gasUsed": "25140",
-      "seconds": 5.003
+      "tx": "0x95213ddaf7166555ef79ba5dab8e4fbcc4f18d61159b990f16f62822f0a911ed",
+      "gasUsed": "24830",
+      "seconds": 0.995
     },
     {
-      "step": "lender wraps $20,000 into confidential dollars",
+      "step": "lender wraps $10,000 into confidential dollars",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x78029df26fc14d1568e2ce1f74a8a00c6e2c3b113ed30ed9f3369dcea78bf00a",
-      "gasUsed": "349568",
-      "seconds": 5.011
+      "tx": "0xf7ad871a16ca98d5ad5fee601d6918f31a12a9698e45b7f377fdc3d9a2cbc85e",
+      "gasUsed": "349572",
+      "seconds": 1.081
     },
     {
-      "step": "lender supplies $20,000 to the pool (encrypted)",
+      "step": "lender supplies $10,000 to the pool (encrypted)",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x5a0be02b051e3ec7b4ca2aef350f27ed8a6ebeb995ba7440cbec7119ee89a8e1",
-      "gasUsed": "639769",
-      "seconds": 1.071
+      "tx": "0x1a76f712621472f758132fb2f16425cd3ae7a9d767f0b73a7f17881ecf7707cf",
+      "gasUsed": "673854",
+      "seconds": 1.001
     },
     {
       "step": "borrower wraps 100 shares into confidential stock",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x1693663c4ad5a96ee062c939ef46950a960da24177429db182ea9d63240f9681",
-      "gasUsed": "367396",
-      "seconds": 1.066
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0xb307c0c4a58117ef116594a68a065e39e4ec57573ab1cfad5caa251b4c614453",
+      "gasUsed": "358574",
+      "seconds": 5.09
     },
     {
       "step": "deposit 10 shares as collateral (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x675892bc37b90ec39cfd9fef615c5def4c4fe5068d6fe6be0bef9f71afe1ad21",
-      "gasUsed": "748665",
-      "seconds": 5.109
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x2ab42ab66664b6937595047e6bebb3a05b4ec7c78c45983a3dc0747201a057fd",
+      "gasUsed": "770783",
+      "seconds": 1.138
     },
     {
       "step": "borrow $2,000 (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x5c8e7be4b5d31542f395b770bd48e6b44f50733889f3ef11124811b4a20a43be",
-      "gasUsed": "859421",
-      "seconds": 5.091
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x3c0f06e04b7d87aea232cc5e4f26a609c0a74b53a15fec3832c65fc9be8e32b2",
+      "gasUsed": "1045111",
+      "seconds": 6.003
     },
     {
       "step": "borrower reads their own position",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "seconds": 6.466,
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "seconds": 6.445,
       "result": {
         "collateralShares": 10,
         "debtDollars": 2000
@@ -98,7 +98,7 @@
     },
     {
       "step": "borrower reads their token balances",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
       "result": {
         "confidentialDollars": 2000,
         "confidentialShares": 90
@@ -106,10 +106,10 @@
     },
     {
       "step": "an unrelated wallet tries to decrypt the debt",
-      "by": "0x177dDf7084659F107E029699bFD19e71DB6d5553",
+      "by": "0xcddf71E7A461929693650cDB7030E2cbB1e080cb",
       "result": {
         "refused": true,
-        "reason": "User 0x177dDf7084659F107E029699bFD19e71DB6d5553 is not authorized to decrypt handle 0xf8cadd15855b1d63711aa1c0004b87f2bbcb4762b5ff00000000000000610500!"
+        "reason": "User 0xcddf71E7A461929693650cDB7030E2cbB1e080cb is not authorized to decrypt handle 0x56f7148e4ec887acd29916c20005088d270a35357dff00000000000000610500!"
       }
     },
     {
@@ -117,128 +117,165 @@
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
       "result": {
         "refused": true,
-        "reason": "User 0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94 is not authorized to decrypt handle 0xf8cadd15855b1d63711aa1c0004b87f2bbcb4762b5ff00000000000000610500!"
+        "reason": "User 0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94 is not authorized to decrypt handle 0x56f7148e4ec887acd29916c20005088d270a35357dff00000000000000610500!"
+      }
+    },
+    {
+      "step": "anyone asks how much of the pool is lent out",
+      "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
+      "tx": "0xba5046d81daac377a148f308220332f8b90032ec12a5bd6cd51df3aec6f76f61",
+      "gasUsed": "922156",
+      "seconds": 5.023
+    },
+    {
+      "step": "settle the reading with the signed answer",
+      "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
+      "tx": "0x6cbbaa4bc2bea06bf2098699f3d0f62ec84dfca4e22f99f68179b216881b23f7",
+      "gasUsed": "416058",
+      "seconds": 1.341
+    },
+    {
+      "step": "the one public number about the pool: tenths lent out, and what lenders earn on it",
+      "seconds": 6.644,
+      "result": {
+        "tenthsLentOut": 2,
+        "borrowRatePercent": 8,
+        "supplyRatePercent": 1.44
       }
     },
     {
       "step": "borrow $500 more, past the limit (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x142e8df5d3e5f9e2c3d72feb7bc79b6bc58ffc27a085b87517bde36df7344fac",
-      "gasUsed": "834004",
-      "seconds": 5.921
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x5a6d77e0374b19c2a641e2923c4820c3b25e196a8ce9c83b81186feb6fc7b449",
+      "gasUsed": "1019927",
+      "seconds": 1.026
     },
     {
-      "step": "position after the refused borrow",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "seconds": 8.126,
+      "step": "position after the refused borrow: the same debt, plus interest since it was taken",
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "seconds": 11.004,
       "result": {
         "collateralShares": 10,
-        "debtDollars": 2000
+        "debtDollars": 2000.000177
       }
     },
     {
       "step": "repay $500 (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x2d357db8d09de9afb3837b9c145ee2714581a59de1d7b19e12d7211b70ca7ac6",
-      "gasUsed": "701873",
-      "seconds": 5.357
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0xb59b69bc114782d2b24b844a13650b3def8c4c93b49dc0a6006a6377ecb06d56",
+      "gasUsed": "894107",
+      "seconds": 5.338
     },
     {
       "step": "borrow $500 again (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x3a5f0fc79efa7da38b14a9ba7c166f2d149992979a20bf63001e154c63095d7d",
-      "gasUsed": "834028",
-      "seconds": 5.074
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x424db82c9793c24e60c62a4c28c73459d134199c89d242e1c843d18532e9da5d",
+      "gasUsed": "1019903",
+      "seconds": 1.364
     },
     {
       "step": "withdraw 1 share of collateral (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0xfb8300d1481d700a84c5e51ba41e3edd1bcaabeafced0105324909b83aa6dda8",
-      "gasUsed": "870917",
-      "seconds": 5.035
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x709491df077b28ea694c733f31e7d3b997a1794a1b4d535f348300b4c24fc8e0",
+      "gasUsed": "1044934",
+      "seconds": 1.078
     },
     {
       "step": "position after repaying, borrowing again and withdrawing",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "seconds": 8.431,
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "seconds": 20.614,
       "result": {
         "collateralShares": 9,
-        "debtDollars": 2000
+        "debtDollars": 2000.000313
       }
     },
     {
       "step": "health check at $450: a keeper stakes the bond and asks",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x36e82c2aac99756e5054173db499cffac2e7a0009468d93d0ad4f9566b4fc351",
-      "gasUsed": "287018",
-      "seconds": 0.993
+      "tx": "0x0b3dd583335fd0e6e3547af0b065efd6254ff49e0111620657c35af2360f7315",
+      "gasUsed": "507213",
+      "seconds": 1.809
     },
     {
       "step": "health check at $450: the one public bit",
-      "seconds": 8.184,
+      "seconds": 8.104,
       "result": {
         "crossed": false,
-        "handle": "0x0534daed27e475309c3e552c767f40ccddc47d87e2ff00000000000000610000"
+        "handle": "0x4816680cebaa4db9700d9fced86589005157681d8fff00000000000000610000"
       }
     },
     {
       "step": "health check at $450: settle with the signed answer",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x2765b34dbfbd01f800f9f1dc8aa82e1391f5466f011824dfa520ad8012774bc1",
-      "gasUsed": "394091",
-      "seconds": 5.355
+      "tx": "0x1e4995b7772b872dc7d9aff83c20bf8acbf9683a77e69ee8a18646b47afb992a",
+      "gasUsed": "391030",
+      "seconds": 5.356
     },
     {
       "step": "the share price falls to $300",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0xc6f835ec882bba0d01b21672fd7431d55318af14915f7c06416e91d111801c39",
-      "gasUsed": "27940",
-      "seconds": 5.018
+      "tx": "0x9b2b8b01f35ad5606d475c187c1404cbf9e1c79c7957eca8338d840aae2c6ebf",
+      "gasUsed": "27630",
+      "seconds": 1.036
     },
     {
       "step": "health check at $300: a keeper stakes the bond and asks",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0x2a201fda930b3c24e14828509ddc1f25947b38f56d4f55ca80bdebdfb08f01f8",
-      "gasUsed": "287018",
-      "seconds": 1.052
+      "tx": "0x1879269456186a5b8b01bf00a0b6f89d95be5cf439252938288f18a2dbbd41a2",
+      "gasUsed": "507213",
+      "seconds": 5.066
     },
     {
       "step": "health check at $300: the one public bit",
-      "seconds": 7.312,
+      "seconds": 7.32,
       "result": {
         "crossed": true,
-        "handle": "0xe13b4e77c65203588f2e58151bf3277f409d8f4b5eff00000000000000610000"
+        "handle": "0x09e29063f0360ae25c78f657a81a8168f86c24bdb3ff00000000000000610000"
       }
     },
     {
       "step": "health check at $300: settle with the signed answer",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
-      "tx": "0xcbe6ec8e8b0d2935eba5fcba025d9722d1d455ddcb501f85202b6952e6894b9a",
-      "gasUsed": "1006158",
-      "seconds": 1.353
+      "tx": "0x0ef1527ca9c6ffd6780a62c223321a06bc9578f4790a5bf6c9676548a5aed745",
+      "gasUsed": "1036293",
+      "seconds": 1.818
     },
     {
       "step": "position after liquidation",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "seconds": 15.793,
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "seconds": 12.38,
       "result": {
-        "collateralShares": 2,
+        "collateralShares": 1.999999,
         "debtDollars": 0
       }
     },
     {
-      "step": "withdraw the 2 shares that are left (encrypted)",
-      "by": "0x01Ad7a22C4F4691B9a87f004F416AcCc281F0c81",
-      "tx": "0x1d2fd5e898766ab1a430ded08864733984f808a94a81d98ef61a38ff21e849d2",
-      "gasUsed": "870937",
-      "seconds": 5.415
+      "step": "withdraw the shares that are left (encrypted)",
+      "by": "0xBc58B4AddE6E7DB35224714d8f11498396eC0Cf4",
+      "tx": "0x92f3ef3afeb13b1f5e4cb7b569fc631ceed94c0b6a81e38211ab28520a7b1e6e",
+      "gasUsed": "1044934",
+      "seconds": 1.648
+    },
+    {
+      "step": "lender touches their balance (supplies $0, encrypted)",
+      "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
+      "tx": "0x604ba0e061e74583e8923f29fa3a5ec1e986bc092aa8b236862fe2758e16525a",
+      "gasUsed": "741964",
+      "seconds": 1.343
+    },
+    {
+      "step": "lender reads their balance in the pool: what they put in, plus interest",
+      "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
+      "result": {
+        "suppliedDollars": 10000.000543
+      }
     },
     {
       "step": "pool owner reads the running totals of all liquidations",
       "by": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94",
       "result": {
-        "seizedShares": 7,
-        "writtenOffDollars": 2000
+        "seizedShares": 7.000001,
+        "writtenOffDollars": 2000.000505
       }
     }
   ]

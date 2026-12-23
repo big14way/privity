@@ -19,6 +19,7 @@ import {
   artifact,
   decryptAs,
   decryptPublicBit,
+  decryptPublicNumber,
   deploy,
   deployerAccount,
   encrypt,
@@ -93,6 +94,8 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     450n * PRICE,
   ]);
   // 50% to borrow, 60% to be liquidated, 5% penalty, prices up to a day old, checks settled within 10 minutes.
+  // Borrowers pay 8% a year and a tenth of it stays in the pool. On this testnet the pool may be read once a
+  // minute so a visitor can try it; a real market would allow it far less often.
   const marketAddress = await deploy('deploy the market', deployer, 'PrivityMarket', [
     stock,
     ZAMA_CUSDC,
@@ -104,6 +107,7 @@ if (!process.argv.includes('--fresh') && existsSync('docs/deployment.json')) {
     600,
     BOND,
     REWARD,
+    { borrowRateBps: 800, reserveBps: 1000, readingGap: 60, readingLife: 30 * 24 * 60 * 60 },
   ]);
   d = {
     network: 'BNB Smart Chain testnet',
@@ -165,6 +169,21 @@ function expect(what: string, actual: bigint, wanted: bigint) {
   if (actual !== wanted) throw new Error(`${what}: expected ${String(wanted)}, got ${String(actual)}`);
 }
 
+/** A cent, or a hundredth of a share: room for the interest that builds up while the script runs. */
+const SLACK = 10_000n;
+
+/** `actual` is `wanted`, or above it by no more than a few minutes of interest. */
+function expectJustOver(what: string, actual: bigint, wanted: bigint) {
+  if (actual < wanted || actual > wanted + SLACK)
+    throw new Error(`${what}: expected ${String(wanted)} plus a little interest, got ${String(actual)}`);
+}
+
+/** `actual` is `wanted`, or below it by no more than a few minutes of interest. */
+function expectJustUnder(what: string, actual: bigint, wanted: bigint) {
+  if (actual > wanted || actual < wanted - SLACK)
+    throw new Error(`${what}: expected ${String(wanted)} less a little interest, got ${String(actual)}`);
+}
+
 async function act(step: string, functionName: 'deposit' | 'borrow' | 'repay' | 'withdraw', amount: bigint) {
   const args = await encrypt(amount, d.market, borrower);
   await send(step, borrower, { address: d.market, abi: market, functionName, args });
@@ -215,20 +234,20 @@ await send('set the share price to $450', deployer, {
 await send(
   'lender mints test dollars',
   deployer,
-  { address: d.dollarUnderlying, abi: usdc, functionName: 'mint', args: [deployer.address, 20_000n * DOLLARS] },
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'mint', args: [deployer.address, 10_000n * DOLLARS] },
   true,
 );
 await send(
   'lender approves the wrapper',
   deployer,
-  { address: d.dollarUnderlying, abi: usdc, functionName: 'approve', args: [d.dollar, 20_000n * DOLLARS] },
+  { address: d.dollarUnderlying, abi: usdc, functionName: 'approve', args: [d.dollar, 10_000n * DOLLARS] },
   true,
 );
-await send('lender wraps $20,000 into confidential dollars', deployer, {
+await send('lender wraps $10,000 into confidential dollars', deployer, {
   address: d.dollar,
   abi: wrapper,
   functionName: 'wrap',
-  args: [deployer.address, 20_000n * DOLLARS],
+  args: [deployer.address, 10_000n * DOLLARS],
 });
 await send(
   'lender lets the market move their confidential dollars',
@@ -236,11 +255,11 @@ await send(
   { address: d.dollar, abi: wrapper, functionName: 'setOperator', args: [d.market, FOREVER] },
   true,
 );
-await send('lender supplies $20,000 to the pool (encrypted)', deployer, {
+await send('lender supplies $10,000 to the pool (encrypted)', deployer, {
   address: d.market,
   abi: market,
   functionName: 'supply',
-  args: await encrypt(20_000n * DOLLARS, d.market, deployer),
+  args: await encrypt(10_000n * DOLLARS, d.market, deployer),
 });
 await send(
   'fund the keeper pot',
@@ -319,16 +338,53 @@ for (const [who, account] of [
   if (!reason?.includes('not authorized')) throw new Error(`${who} was not refused for lack of permission`);
 }
 
+// Lenders are paid on the lent-out share of the pool. That share is encrypted, so anyone may ask the market to
+// read it in tenths, rounded down: $2,000 of $10,000 is 2.
+await send('anyone asks how much of the pool is lent out', deployer, {
+  address: d.market,
+  abi: market,
+  functionName: 'readUtilisation',
+});
+{
+  const [handle] = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'pendingReading',
+  })) as [Hex, bigint];
+  const t0 = Date.now();
+  const band = await decryptPublicNumber(handle);
+  await send('settle the reading with the signed answer', deployer, {
+    address: d.market,
+    abi: market,
+    functionName: 'settleUtilisation',
+    args: [band.value, band.proof],
+  });
+  const supplyRateBps = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'supplyRateBps',
+  })) as bigint;
+  steps.push({
+    step: 'the one public number about the pool: tenths lent out, and what lenders earn on it',
+    seconds: (Date.now() - t0) / 1000,
+    result: { tenthsLentOut: band.value, borrowRatePercent: 8, supplyRatePercent: Number(supplyRateBps) / 100 },
+  });
+  console.log(`tenths lent out: ${String(band.value)}; lenders earn ${String(Number(supplyRateBps) / 100)}%`);
+  if (band.value !== 2) throw new Error('expected 2 tenths lent out');
+  if (supplyRateBps !== 144n) throw new Error('expected lenders to earn 1.44%');
+}
+
 await act('borrow $500 more, past the limit (encrypted)', 'borrow', 500n * DOLLARS);
-p = await readPosition('position after the refused borrow');
-expect('debt after the refused borrow', p.debt, 2000n * DOLLARS);
+p = await readPosition('position after the refused borrow: the same debt, plus interest since it was taken');
+expectJustOver('debt after the refused borrow', p.debt, 2000n * DOLLARS);
+if (p.debt === 2000n * DOLLARS) throw new Error('no interest was added to the debt');
 
 await act('repay $500 (encrypted)', 'repay', 500n * DOLLARS);
 await act('borrow $500 again (encrypted)', 'borrow', 500n * DOLLARS);
 await act('withdraw 1 share of collateral (encrypted)', 'withdraw', 1n * SHARES);
 p = await readPosition('position after repaying, borrowing again and withdrawing');
 expect('collateral', p.collateral, 9n * SHARES);
-expect('debt', p.debt, 2000n * DOLLARS);
+expectJustOver('debt', p.debt, 2000n * DOLLARS);
 
 await healthCheck('health check at $450', false);
 await send('the share price falls to $300', deployer, {
@@ -339,13 +395,39 @@ await send('the share price falls to $300', deployer, {
 });
 await healthCheck('health check at $300', true);
 
-// $2,000 plus the 5% penalty is $2,100, which is 7 shares at $300. Two shares stay with the borrower.
+// $2,000 and a little interest, plus the 5% penalty, is just over $2,100: just over 7 shares at $300. Just
+// under two shares stay with the borrower.
 p = await readPosition('position after liquidation');
-expect('collateral left', p.collateral, 2n * SHARES);
+expectJustUnder('collateral left', p.collateral, 2n * SHARES);
 expect('debt left', p.debt, 0n);
 
-await act('withdraw the 2 shares that are left (encrypted)', 'withdraw', 2n * SHARES);
-expect('shares back with the borrower', await tokenBalance(d.stock, borrower), 93n * SHARES);
+await act('withdraw the shares that are left (encrypted)', 'withdraw', p.collateral);
+expectJustUnder('shares back with the borrower', await tokenBalance(d.stock, borrower), 93n * SHARES);
+
+// The lender's balance is brought up to date when they next act; supplying nothing is enough.
+await send('lender touches their balance (supplies $0, encrypted)', deployer, {
+  address: d.market,
+  abi: market,
+  functionName: 'supply',
+  args: await encrypt(0n, d.market, deployer),
+});
+{
+  const handle = (await publicClient.readContract({
+    address: d.market,
+    abi: market,
+    functionName: 'suppliedOf',
+    args: [deployer.address],
+  })) as Hex;
+  const supplied = await retry('lender decrypts their balance', () => decryptAs(deployer, handle, d.market));
+  steps.push({
+    step: 'lender reads their balance in the pool: what they put in, plus interest',
+    by: deployer.address,
+    result: { suppliedDollars: Number(supplied) / 1e6 },
+  });
+  console.log(`lender balance: $${String(Number(supplied) / 1e6)}`);
+  expectJustOver('lender balance', supplied, 10_000n * DOLLARS);
+  if (supplied === 10_000n * DOLLARS) throw new Error('the lender earned no interest');
+}
 
 const [seized, writtenOff] = (await publicClient.readContract({
   address: d.market,
@@ -361,6 +443,13 @@ steps.push({
   by: deployer.address,
   result: { seizedShares: Number(seizedTotal) / 1e6, writtenOffDollars: Number(writtenOffTotal) / 1e6 },
 });
+
+await send(
+  'set the share price back to $450',
+  deployer,
+  { address: d.priceSource, abi: source, functionName: 'setBasePrice', args: [450n * PRICE] },
+  true,
+);
 
 // Hand the borrower's unused test BNB back.
 const left = await publicClient.getBalance({ address: borrower.address });

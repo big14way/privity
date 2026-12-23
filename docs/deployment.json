@@ -1,11 +1,11 @@
 {
   "network": "BNB Smart Chain testnet",
   "chainId": 97,
-  "market": "0x0523a88ad2652d528e7b37c77f917fc407eee6d3",
-  "stock": "0x23678bf3e79620ccaf1f5a32c00e23265ebaa0e7",
-  "stockUnderlying": "0x9159fc690a2fdd3e78074e8fc676e98327e1f664",
+  "market": "0x935847901b9bc37078e75e745f9c77af4379c54d",
+  "stock": "0xee98e2bba6b093eed92a256b687d2b9fbea2659a",
+  "stockUnderlying": "0xe57c587257bd122588609b1e816194afec026ed9",
   "dollar": "0xbD875FBC6048461f703691793049Da082CeF9e78",
   "dollarUnderlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
-  "priceSource": "0xa074389790e3955b5b6cc0ee780a19c7f6031b2b",
+  "priceSource": "0x0637bd95899d5282bd1c6e8288f9b5823b64cd22",
   "deployer": "0xFC4884Ee9553a7B412C923980c1cDD7dee82cB94"
 }
