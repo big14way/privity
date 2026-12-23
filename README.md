@@ -12,7 +12,7 @@ it has crossed its limit.
   [the sale of the seized shares](https://testnet.bscscan.com/tx/0xb894360b3aa6b18e62ae509634bf992dcb87676e277ebf9d01347d0e230665f8)
 - **Source:**
   [the market, verified on BscScan](https://testnet.bscscan.com/address/0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d#code)
-- **Video:** not published yet
+- **Video (2:36):** [youtu.be/7CyMXt0XY3Y](https://youtu.be/7CyMXt0XY3Y)
 
 Built on the Zama Protocol (FHEVM) for the Zama track of the BNB Privacy Hackathon (Zama Developer Program,
 Season 6).
@@ -194,20 +194,20 @@ Contracts on BNB Smart Chain testnet ([`docs/deployment.json`](docs/deployment.j
 - **The pool can be read once a minute on this testnet.** Each reading publishes one number from 0 to 10; a real
   market would allow it far less often, so that single loans cannot be followed through it.
 - **No audit.** The contracts have tests and nothing more.
-- **No demo video and no X thread yet.**
+- **No X thread yet.**
 
 ## How this meets the brief
 
 Zama's submission requirements for Season 6, in Zama's words.
 
-| Requirement                                                                                    | Where it is met                                                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| "A functioning application built on the Zama Protocol and deployed on BNB Smart Chain testnet" | The contracts above (chain 97) and [privityhq.vercel.app/app](https://privityhq.vercel.app/app)        |
-| "Smart contract and frontend code base"                                                        | [`contracts/`](contracts), [`test/`](test), [`scripts/`](scripts) and [`web/`](web) in this repository |
-| "Working demo deployed on a website"                                                           | [privityhq.vercel.app](https://privityhq.vercel.app)                                                   |
-| "Clear, well-structured project documentation"                                                 | This README, and the comments in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol)          |
-| "A 3-minute video demo pitching the project"                                                   | Not published yet                                                                                      |
-| "A thread or article published on X introducing your project"                                  | Not published yet                                                                                      |
+| Requirement                                                                                    | Where it is met                                                                                                                                   |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "A functioning application built on the Zama Protocol and deployed on BNB Smart Chain testnet" | The contracts above (chain 97) and [privityhq.vercel.app/app](https://privityhq.vercel.app/app)                                                   |
+| "Smart contract and frontend code base"                                                        | [`contracts/`](contracts), [`test/`](test), [`scripts/`](scripts) and [`web/`](web) in this repository                                            |
+| "Working demo deployed on a website"                                                           | [privityhq.vercel.app](https://privityhq.vercel.app)                                                                                              |
+| "Clear, well-structured project documentation"                                                 | This README, and the comments in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol)                                                     |
+| "A 3-minute video demo pitching the project"                                                   | [youtu.be/7CyMXt0XY3Y](https://youtu.be/7CyMXt0XY3Y), 2 minutes 36 seconds; its script is in [`docs/video/NARRATION.md`](docs/video/NARRATION.md) |
+| "A thread or article published on X introducing your project"                                  | Not published yet                                                                                                                                 |
 
 ## Run it
 
