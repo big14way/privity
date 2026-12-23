@@ -1,11 +1,43 @@
 {
-  "what": "One pass through the web app by hand with a guest wallet (a key made in the browser), on the deployed contracts. Amounts are encrypted on chain, so the figures in each step are what the app showed after decrypting them for this wallet; the transactions and the events they emitted can be checked by anyone.",
+  "what": "One pass through the web app by hand with a guest wallet (a key made in the browser), on the deployed contracts. Amounts are encrypted on chain, so the figures in each step are what the app showed after decrypting them for this wallet; the transactions and the events they emitted can be checked by anyone. Approvals this wallet gave on the Zama test dollar are left out.",
   "network": "BNB Smart Chain testnet (chain 97)",
   "wallet": "0xdFd6715231399dCF4Aa4a536fF8f3F8B4aE052CA",
   "market": "0x4aa94cdfd6b27f3b376594bbe9878cd580fd241d",
   "priceSource": "0xc3356d25bf30078662a25538c8dbba9f8e99ab2a",
   "explorer": "https://testnet.bscscan.com/tx/",
   "steps": [
+    {
+      "step": "Get 100 test shares: mint the ordinary test stock",
+      "contract": "stockUnderlying",
+      "call": "mint",
+      "tx": "0x162617792807a72a2b07143cac804b4ae1bda904f4cb68791950e8b437f2447a",
+      "at": "2026-12-23T12:10:09.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Allow the confidential stock to take them",
+      "contract": "stockUnderlying",
+      "call": "approve",
+      "tx": "0x73ec3da239b216412e6ee8e7827818f8f1aacf4dba1e3a6caffcf0a3a8af6ef5",
+      "at": "2026-12-23T12:10:11.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Wrap them into confidential shares. After one signature the app showed: Confidential shares 100 TSLAm",
+      "contract": "stock",
+      "call": "wrap",
+      "tx": "0x8bb951731bf44264c5ea33b47dccdef692ef3cd83ff474a69694dcf710eb271b",
+      "at": "2026-12-23T12:10:12.000Z",
+      "status": "success"
+    },
+    {
+      "step": "Let the market move this wallet's confidential shares (operator approval, sent with the first deposit)",
+      "contract": "stock",
+      "call": "setOperator",
+      "tx": "0x534fc4a98e15e1dd866a59e2446941124c5f502891acfe20f539903c6c86ee45",
+      "at": "2026-12-23T12:10:36.000Z",
+      "status": "success"
+    },
     {
       "step": "Deposit collateral, 10 shares. The app showed: collateral 10 shares, debt $0.00",
       "contract": "market",
@@ -78,5 +110,7 @@
       "at": "2026-12-23T12:14:29.000Z",
       "status": "success"
     }
-  ]
+  ],
+  "stock": "0x3ca2f19759a46cf470ea185339fadf3648a8be4a",
+  "stockUnderlying": "0x7813a1143b6c637685b12f046b51f1842eb1f1c9"
 }
