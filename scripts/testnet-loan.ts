@@ -1,7 +1,7 @@
 // Runs one loan from start to liquidation on BNB Smart Chain testnet, against the real Zama relayer,
 // and writes what happened (transactions, gas, timings) to docs/testnet-loan.json.
 //
-//   LIEN_DEPLOYER_KEY=0x... node scripts/testnet-loan.ts
+//   DEPLOYER_KEY=0x... node scripts/testnet-loan.ts
 //
 // The key is read from the environment and never written anywhere.
 
@@ -19,8 +19,8 @@ const SHARES = 1_000_000n;
 const DOLLARS = 1_000_000n;
 const PRICE = 100_000_000n;
 
-const key = process.env.LIEN_DEPLOYER_KEY;
-if (!key) throw new Error('Set LIEN_DEPLOYER_KEY');
+const key = process.env.DEPLOYER_KEY;
+if (!key) throw new Error('Set DEPLOYER_KEY');
 const account = privateKeyToAccount((key.startsWith('0x') ? key : `0x${key}`) as Hex);
 
 const artifact = JSON.parse(readFileSync('artifacts/contracts/LienSpike.sol/LienSpike.json', 'utf8')) as {

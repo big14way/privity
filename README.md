@@ -1,85 +1,46 @@
-# FHEVM Hardhat template
+# Privity
 
-Hardhat 3 template for building confidential smart contracts with [FHEVM](https://docs.zama.org/protocol). Uses Viem,
-`node:test`, Ignition, and [`@fhevm/hardhat-plugin-v3`](https://www.npmjs.com/package/@fhevm/hardhat-plugin-v3).
+Privity lets you borrow dollars against tokenized stocks on BNB Smart Chain while your collateral, your debt and
+your liquidation price stay encrypted: the market learns one bit about a loan, whether it has crossed its limit.
 
-Docs: [FHEVM Hardhat guide](https://docs.zama.org/protocol/solidity-guides/hardhat/overview).
+Built on the Zama Protocol (FHEVM) for the BNB Privacy Hackathon, Zama track. **Work in progress.**
 
-## Requirements
+## Why
 
-- Node.js 22.23.4 or later
+On a public lending market anyone can read how many shares you pledged, how much you owe and the exact price at
+which you get liquidated. For a stock position that is an invitation: others can trade against your liquidation
+price. In "privity of contract" only the parties to a contract have a say in it. Here only you are privy to your
+loan.
 
-## Install and test
+## What runs today
 
-```bash
+| Claim                                                                                                                                    | Where it ran                                                    | Proof                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Deposit, borrow, an over-limit borrow that lends nothing, a health check that reveals one bit, and a liquidation with no amount revealed | BNB Smart Chain testnet (chain 97), through Zama's live relayer | [`docs/testnet-loan.json`](docs/testnet-loan.json): every transaction hash, gas used and timings |
+| Another wallet cannot decrypt the borrower's debt                                                                                        | BNB Smart Chain testnet                                         | Same file: the relayer refuses with "not authorized to decrypt"                                  |
+| The same flow, plus a forged health answer being refused                                                                                 | Local FHEVM                                                     | `npm test`                                                                                       |
+
+## Not done yet
+
+- Tokens do not move yet: this first contract keeps an internal ledger. Confidential token transfers (ERC-7984) for
+  the stock and the dollar side come next.
+- The share price is set by the contract owner. A real price feed comes next.
+- Repay and withdraw, the web app and the demo video.
+
+## Run it
+
+```sh
 npm install
 npm run compile
 npm test
 ```
 
-## Local node
+To repeat the testnet run you need a wallet with a little test BNB:
 
-Start the node:
-
-```bash
-npm run chain
+```sh
+DEPLOYER_KEY=0x... npm run loan:testnet
 ```
 
-In a second terminal, deploy `FHECounter`:
+## Licence
 
-```bash
-npm run deploy:localhost
-```
-
-## Tasks
-
-Replace `<ADDRESS>` with the address printed by `deploy:localhost` (`FHECounterModule#FHECounter - 0x…`).
-
-```bash
-npx hardhat --network localhost counter increment <ADDRESS> 2
-npx hardhat --network localhost counter decrement <ADDRESS> 1
-npx hardhat --network localhost counter decrypt-count <ADDRESS>
-npx hardhat --network localhost accounts
-```
-
-## Deploy to a public network
-
-`FHECounter` inherits `ZamaMultiChainConfig`, so it can be deployed to any
-[supported FHEVM network](https://docs.zama.org/protocol/solidity-guides/confidential-smart-contracts/configure) without
-changing the contract.
-
-Sepolia is pre-configured in `hardhat.config.ts`. Store your credentials in the Hardhat keystore:
-
-```bash
-npx hardhat keystore set SEPOLIA_RPC_URL
-npx hardhat keystore set SEPOLIA_PRIVATE_KEY
-npx hardhat keystore set ETHERSCAN_API_KEY
-```
-
-Deploy and verify:
-
-```bash
-npm run deploy:sepolia
-npm run verify:sepolia -- <ADDRESS>
-```
-
-To deploy to another supported network, add a network entry to `hardhat.config.ts` and run
-`npx hardhat ignition deploy --network <NETWORK> ignition/modules/FHECounter.ts`.
-
-> The plugin's encryption and decryption work on development networks only: in-process Hardhat, `hardhat node`, and
-> anvil.
-
-## Scripts
-
-| Script                  | Description                        |
-| ----------------------- | ---------------------------------- |
-| `npm run compile`       | Compile contracts                  |
-| `npm test`              | Run tests                          |
-| `npm run test:coverage` | Run tests with coverage            |
-| `npm run lint`          | Run ESLint and Prettier checks     |
-| `npm run build:ts`      | Type-check TypeScript              |
-| `npm run clean`         | Remove build and deployment output |
-
-## License
-
-[BSD-3-Clause-Clear](LICENSE)
+BSD-3-Clause-Clear. Started from Zama's [FHEVM Hardhat template](https://github.com/zama-ai/fhevm-hardhat-template).
