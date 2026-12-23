@@ -15,6 +15,16 @@ const REWARD = parseEther('0.0005');
 const PRICE_AGE = 3600;
 const CHECK_WINDOW = 600;
 
+const DAY = 24 * 60 * 60;
+/** A fifth of a year. The local decryption helper signs permits that last a year, so the tests, which share one
+ * chain, keep their jumps in time well under that in total. */
+const FIFTH = 73 * DAY;
+const READING_GAP = 3600;
+/** The older tests run without interest, so their amounts are exact. */
+const NO_INTEREST = { borrowRateBps: 0, reserveBps: 0, readingGap: READING_GAP, readingLife: 7 * DAY };
+/** Borrowers pay 8% a year; a tenth of it stays in the pool as a buffer. */
+const INTEREST = { borrowRateBps: 800, reserveBps: 1000, readingGap: READING_GAP, readingLife: 400 * DAY };
+
 type Address = `0x${string}`;
 
 void describe('PrivityMarket', async function () {
@@ -25,7 +35,7 @@ void describe('PrivityMarket', async function () {
 
   // 50% to borrow, 60% to be liquidated, 5% penalty, one share costs $450.
   // The lender has put $50,000 in the pool; Alice holds 100 shares and no dollars.
-  async function deploy() {
+  async function deploy(rates = NO_INTEREST) {
     const tsla = await viem.deployContract('MockERC20', ['Tesla (Mock)', 'TSLAMock', 18]);
     const usdc = await viem.deployContract('MockERC20', ['USD Coin (Mock)', 'USDCMock', 6]);
     const stock = await viem.deployContract('ConfidentialWrapper', [tsla.address, 'Confidential Tesla', 'cTSLAMock']);
@@ -42,6 +52,7 @@ void describe('PrivityMarket', async function () {
       CHECK_WINDOW,
       BOND,
       REWARD,
+      rates,
     ]);
 
     await usdc.write.mint([lender.account.address, 60_000n * DOLLARS]);
@@ -304,16 +315,180 @@ void describe('PrivityMarket', async function () {
     assert.equal(await balance(w.dollar, who), 60_000n * DOLLARS);
   });
 
+  /** Whether `value` is `dollars`, or up to a cent above it (a few seconds of interest). */
+  function about(value: bigint, dollars: number) {
+    const floor = BigInt(Math.round(dollars * 1e6));
+    return value >= floor && value <= floor + 10_000n;
+  }
+
+  async function supplied(w: World, who: Address = lender.account.address) {
+    return read(await w.market.read.suppliedOf([who]), w.market.address, who);
+  }
+
+  /** Asks how much of the pool is lent out and settles the public answer. Returns the answer. */
+  async function readUtilisation(w: World) {
+    const hash = await w.market.write.readUtilisation({ account: stranger.account });
+    await publicClient.waitForTransactionReceipt({ hash });
+    const [handle] = await w.market.read.pendingReading();
+    const { clearValue, checkSignaturesArgs } = await fhevm.helpers.decryptPublicUint8WithSignatures({
+      euint8: handle,
+    });
+    const band = clearValue;
+    await w.market.write.settleUtilisation([band, checkSignaturesArgs.decryptionProof], { account: stranger.account });
+    return { hash, band, proof: checkSignaturesArgs.decryptionProof };
+  }
+
+  /** Alice pledges all 100 shares (limit $22,500) and borrows $20,000 of the $50,000 pool: 40% lent out. */
+  async function openBigLoan(w: World) {
+    await act(w, 'deposit', 100n * SHARES);
+    await act(w, 'borrow', 20_000n * DOLLARS);
+  }
+
+  void it('debt grows at the public rate: $2,000 at 8% a year is $2,032 after a fifth of a year, and can be repaid in full', async function () {
+    const w = await deploy(INTEREST);
+    await openLoan(w, 2000n);
+
+    await networkHelpers.time.increase(FIFTH);
+    await act(w, 'repay', 0n); // touching the loan brings the stored debt up to date
+    assert.ok(about((await position(w)).debt, 2032), String((await position(w)).debt));
+
+    // She was lent $2,000, so she needs $32 and a bit from elsewhere to clear it.
+    const usdc = await viem.getContractAt('MockERC20', await w.dollar.read.underlying());
+    await usdc.write.mint([alice.account.address, 200n * DOLLARS]);
+    await usdc.write.approve([w.dollar.address, 200n * DOLLARS], { account: alice.account });
+    await w.dollar.write.wrap([alice.account.address, 200n * DOLLARS], { account: alice.account });
+    await act(w, 'repay', 5000n * DOLLARS);
+
+    assert.equal((await position(w)).debt, 0n);
+    const left = await balance(w.dollar, alice.account.address);
+    assert.ok(left < 168n * DOLLARS && left > 167n * DOLLARS, String(left));
+  });
+
+  void it('interest alone can take a loan over its limit, and then it is liquidated', async function () {
+    const w = await deploy({ ...INTEREST, borrowRateBps: 10_000 }); // 100% a year, to keep the wait short
+    await openLoan(w, 2250n); // at the 50% limit; 60% is $2,700
+    await w.market.write.fundKeeperPot({ value: REWARD });
+
+    await networkHelpers.time.increase(80 * DAY); // $2,250 at 100% for 80 days is $2,743
+    await w.source.write.setPrice([450n * PRICE]); // same price, fresh
+    const check = await openCheck(w);
+    assert.equal(check.crossed, true);
+    await w.market.write.resolveHealth([alice.account.address, true, check.proof], { account: keeper.account });
+
+    const after = await position(w);
+    assert.equal(after.debt, 0n);
+    // $2,743 plus 5% at $450 a share is 6.40 shares.
+    assert.ok(after.collateral > 3_590_000n && after.collateral < 3_610_000n, String(after.collateral));
+  });
+
+  void it('lenders earn nothing until the pool is read, then earn on the lent-out share, rounded down', async function () {
+    const w = await deploy(INTEREST);
+    await openBigLoan(w);
+    assert.equal(await w.market.read.supplyRateBps(), 0n);
+
+    const reading = await readUtilisation(w);
+    assert.equal(reading.band, 4); // $20,000 of $50,000
+    assert.equal(await w.market.read.utilisationBand(), 4);
+    assert.equal(await w.market.read.supplyRateBps(), 288n); // 8% x 40% x 90%
+
+    await networkHelpers.time.increase(FIFTH);
+    await w.market.write.supply(await encrypted(w.market.address, lender.account.address, 0n), {
+      account: lender.account,
+    });
+    assert.ok(about(await supplied(w), 50_288), String(await supplied(w))); // $50,000 at 2.88% for a fifth of a year
+
+    await act(w, 'repay', 0n);
+    assert.ok(about((await position(w)).debt, 20_320), String((await position(w)).debt)); // $20,000 at 8%
+  });
+
+  void it('the pool can pay every lender in full once borrowers repay, with the buffer left over', async function () {
+    const w = await deploy(INTEREST);
+    await openBigLoan(w);
+    await readUtilisation(w);
+    await networkHelpers.time.increase(FIFTH / 2); // a tenth of a year
+
+    const usdc = await viem.getContractAt('MockERC20', await w.dollar.read.underlying());
+    await usdc.write.mint([alice.account.address, 2000n * DOLLARS]);
+    await usdc.write.approve([w.dollar.address, 2000n * DOLLARS], { account: alice.account });
+    await w.dollar.write.wrap([alice.account.address, 2000n * DOLLARS], { account: alice.account });
+    await act(w, 'repay', 30_000n * DOLLARS);
+    assert.equal((await position(w)).debt, 0n);
+
+    await w.market.write.withdrawSupply(await encrypted(w.market.address, lender.account.address, 90_000n * DOLLARS), {
+      account: lender.account,
+    });
+    assert.equal(await supplied(w), 0n);
+    // $10,000 never supplied, plus $50,000 and $144 of interest. The borrower paid $160; $16 stays in the pool.
+    const got = await balance(w.dollar, lender.account.address);
+    assert.ok(about(got, 60_144), String(got));
+  });
+
+  void it('a reading cannot be repeated inside the gap, and a made-up answer is refused', async function () {
+    const w = await deploy(INTEREST);
+    await openBigLoan(w);
+
+    await assert.rejects(w.market.write.settleUtilisation([4, '0x'], { account: stranger.account }));
+    const hash = await w.market.write.readUtilisation({ account: stranger.account });
+    await publicClient.waitForTransactionReceipt({ hash });
+    await assert.rejects(w.market.write.readUtilisation({ account: stranger.account }));
+
+    const [handle] = await w.market.read.pendingReading();
+    const { checkSignaturesArgs } = await fhevm.helpers.decryptPublicUint8WithSignatures({ euint8: handle });
+    await assert.rejects(
+      w.market.write.settleUtilisation([9, checkSignaturesArgs.decryptionProof], { account: stranger.account }),
+    );
+    await w.market.write.settleUtilisation([4, checkSignaturesArgs.decryptionProof], { account: stranger.account });
+
+    await networkHelpers.time.increase(READING_GAP + 1);
+    await act(w, 'repay', 10_000n * DOLLARS); // $10,000 and a little interest of $50,000 and a little
+    assert.equal((await readUtilisation(w)).band, 2);
+  });
+
+  void it('a reading that nobody renews stops paying lenders when it runs out', async function () {
+    const w = await deploy({ ...INTEREST, readingLife: 7 * DAY });
+    await openBigLoan(w);
+    await readUtilisation(w);
+
+    await networkHelpers.time.increase(14 * DAY);
+    assert.equal(await w.market.read.supplyRateBps(), 0n);
+    await w.market.write.supply(await encrypted(w.market.address, lender.account.address, 0n), {
+      account: lender.account,
+    });
+    // Seven days at 2.88% on $50,000 is $27.62; fourteen days would be $55.23.
+    const earned = (await supplied(w)) - 50_000n * DOLLARS;
+    assert.ok(earned > 27_600_000n && earned < 27_630_000n, String(earned));
+  });
+
+  void it('an empty pool and a pool with no loans both read as nothing lent out', async function () {
+    const w = await deploy(INTEREST);
+    assert.equal((await readUtilisation(w)).band, 0);
+    assert.equal(await w.market.read.supplyRateBps(), 0n);
+  });
+
   void it('every call stays inside the compute limits (20,000,000 a transaction, 5,000,000 deep)', async function () {
-    const w = await deploy();
+    const w = await deploy(INTEREST); // with interest on, so every call also brings an amount up to date
     const cost: Record<string, { total: number; depth: number }> = {};
     const measure = async (name: string, hash: Address) => {
       const info = await fhevm.computeTransactionHCU(hash);
       cost[name] = { total: info.globalHCU, depth: info.maxHCUDepth };
     };
 
-    await measure('deposit', await act(w, 'deposit', 10n * SHARES));
-    await measure('borrow', await act(w, 'borrow', 2000n * DOLLARS));
+    // 100 shares in and $20,000 out of a $50,000 pool, so the reading is not zero and lenders accrue too.
+    await measure('deposit', await act(w, 'deposit', 100n * SHARES));
+    await measure('borrow', await act(w, 'borrow', 20_000n * DOLLARS));
+    await measure('readUtilisation', (await readUtilisation(w)).hash);
+    await measure(
+      'supply',
+      await w.market.write.supply(await encrypted(w.market.address, lender.account.address, 1000n * DOLLARS), {
+        account: lender.account,
+      }),
+    );
+    await measure(
+      'withdrawSupply',
+      await w.market.write.withdrawSupply(await encrypted(w.market.address, lender.account.address, 500n * DOLLARS), {
+        account: lender.account,
+      }),
+    );
     await measure('repay', await act(w, 'repay', 100n * DOLLARS));
     await measure('withdraw', await act(w, 'withdraw', (1n * SHARES) / 10n));
     await w.source.write.setPrice([250n * PRICE]);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Clear
 pragma solidity ^0.8.27;
 
-import {FHE, ebool, euint64, euint128, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint8, euint64, euint128, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaMultiChainConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
@@ -15,6 +15,13 @@ import {IPriceSource} from "./IPriceSource.sol";
 ///      - nothing here reverts because of an amount. A request that breaks a rule moves zero instead;
 ///      - an ERC-7984 transfer moves zero when the sender's balance is short, so the ledger always records the
 ///        amount the token reports as moved, never the amount asked for.
+///
+///      Interest. Borrowers pay a public yearly rate. It is carried by a public index, as in Compound: each
+///      encrypted debt is stored as of the index at the borrower's last action and is brought up to date, under
+///      encryption, the next time the loan is touched. Lenders are paid the same way through a second index.
+///      What lenders can be paid depends on how much of the pool is lent out, which is encrypted, so the market
+///      reads one coarse number about itself: lent-out tenths of the pool, rounded down, decrypted in public no
+///      more often than `readingGap`. Rounding down keeps the promise to lenders at or under what borrowers pay.
 contract PrivityMarket is ZamaMultiChainConfig {
     /// Stock and dollar amounts have 6 decimals; the price is dollars per whole share with 8 decimals.
     uint128 private constant PRICE_UNIT = 1e8;
@@ -24,6 +31,26 @@ contract PrivityMarket is ZamaMultiChainConfig {
     /// bits for any 64-bit collateral: 2^64 * 1e14 * 1e4 < 2^128.
     uint64 public constant MIN_PRICE = 1e4; // $0.0001
     uint64 public constant MAX_PRICE = 1e14; // $1,000,000
+
+    /// Interest indices start here. An index stays under 2^64, so `amount * index` fits in 128 bits.
+    uint128 private constant INDEX_UNIT = 1e15;
+    uint128 private constant MAX_INDEX = type(uint64).max;
+    uint256 private constant YEAR = 365 days;
+    /// The lent-out share of the pool is read in this many steps: 10 means tenths.
+    uint8 public constant BANDS = 10;
+
+    /// The terms of interest, fixed at deployment.
+    struct Rates {
+        /// What borrowers pay per year, in hundredths of a percent.
+        uint16 borrowRateBps;
+        /// The share of that interest the pool keeps as a buffer instead of promising it to lenders.
+        uint16 reserveBps;
+        /// The least time between two readings of how much of the pool is lent out.
+        uint32 readingGap;
+        /// How long a reading keeps paying lenders. After that they earn nothing until someone reads again,
+        /// so a stale reading cannot promise interest that borrowers are no longer paying.
+        uint32 readingLife;
+    }
 
     IERC7984 public immutable stock;
     IERC7984 public immutable dollar;
@@ -44,6 +71,10 @@ contract PrivityMarket is ZamaMultiChainConfig {
     uint256 public immutable checkBond;
     /// What a keeper earns for a check that finds a loan over its limit, while the pot has it.
     uint256 public immutable keeperReward;
+    uint16 public immutable borrowRateBps;
+    uint16 public immutable reserveBps;
+    uint32 public immutable readingGap;
+    uint32 public immutable readingLife;
 
     /// Forfeited bonds and top-ups, in the chain's coin. Keeper rewards are paid from here.
     uint256 public keeperPot;
@@ -64,6 +95,25 @@ contract PrivityMarket is ZamaMultiChainConfig {
     mapping(address borrower => HealthCheck) private _checks;
     mapping(address lender => euint64) private _supplied;
 
+    /// The interest indices and when they were last moved forward.
+    uint128 public borrowIndex = INDEX_UNIT;
+    uint128 public supplyIndex = INDEX_UNIT;
+    uint64 public accruedAt;
+    /// The borrow index a borrower's stored debt is expressed at, and the same for a lender's stored balance.
+    mapping(address borrower => uint128) public debtIndexOf;
+    mapping(address lender => uint128) public supplyIndexOf;
+
+    /// The last public reading: how many tenths of the pool were lent out, rounded down, and when it was
+    /// settled. Lenders are paid on this share of the pool.
+    uint8 public utilisationBand;
+    uint64 public bandSettledAt;
+    /// A reading that has been asked for and not settled yet.
+    euint8 private _pendingBand;
+    uint64 public bandAskedAt;
+
+    /// The sum of all stored debts. No account can decrypt it; the market uses it for the reading above.
+    euint64 private _totalDebt;
+
     /// Running totals of what liquidations took and wrote off. Only the owner can decrypt them.
     euint64 private _seizedShares;
     euint64 private _writtenOffDebt;
@@ -79,6 +129,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
     event HealthCheckOpened(address indexed borrower, address indexed keeper, uint64 price);
     event HealthCheckClosed(address indexed borrower, address indexed keeper, bool crossed);
     event KeeperPotFunded(address indexed from, uint256 amount);
+    event UtilisationAsked(address indexed by);
+    event UtilisationRead(uint8 band);
 
     error BadConfig();
     error NoPosition();
@@ -89,6 +141,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
     error CheckExpired();
     error Reentered();
     error PayoutFailed();
+    error ReadingTooSoon();
+    error NoOpenReading();
 
     modifier nonReentrant() {
         if (_entered) revert Reentered();
@@ -107,7 +161,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
         uint32 maxPriceAge_,
         uint32 checkWindow_,
         uint256 checkBond_,
-        uint256 keeperReward_
+        uint256 keeperReward_,
+        Rates memory rates_
     ) {
         if (
             maxLtvBps_ == 0 ||
@@ -115,6 +170,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
             liquidationLtvBps_ >= BPS ||
             penaltyBps_ >= BPS ||
             checkWindow_ == 0 ||
+            rates_.borrowRateBps > BPS ||
+            rates_.reserveBps > BPS ||
             stock_.decimals() != 6 ||
             dollar_.decimals() != 6
         ) revert BadConfig();
@@ -130,7 +187,14 @@ contract PrivityMarket is ZamaMultiChainConfig {
         checkWindow = checkWindow_;
         checkBond = checkBond_;
         keeperReward = keeperReward_;
+        borrowRateBps = rates_.borrowRateBps;
+        reserveBps = rates_.reserveBps;
+        readingGap = rates_.readingGap;
+        readingLife = rates_.readingLife;
+        accruedAt = uint64(block.timestamp);
 
+        _totalDebt = FHE.asEuint64(0);
+        FHE.allowThis(_totalDebt);
         _seizedShares = FHE.asEuint64(0);
         _writtenOffDebt = FHE.asEuint64(0);
         _shareTotals();
@@ -141,12 +205,14 @@ contract PrivityMarket is ZamaMultiChainConfig {
     // ------------------------------------------------------------------------------------------------
 
     /// @notice The encrypted collateral and debt of a borrower. Only that borrower can decrypt them.
+    /// @dev The debt is as of `debtIndexOf(borrower)`. What is owed now is `debt * borrowIndexNow / that`.
     function positionOf(address borrower) external view returns (euint64 collateral, euint64 debt) {
         Position storage p = _positions[borrower];
         return (p.collateral, p.debt);
     }
 
     /// @notice The encrypted amount a lender has in the pool. Only that lender can decrypt it.
+    /// @dev As of `supplyIndexOf(lender)`. What it is worth now is `amount * supplyIndexNow / that`.
     function suppliedOf(address lender) external view returns (euint64) {
         return _supplied[lender];
     }
@@ -162,6 +228,34 @@ contract PrivityMarket is ZamaMultiChainConfig {
     ) external view returns (ebool crossed, uint64 price, uint64 openedAt, address keeper) {
         HealthCheck storage c = _checks[borrower];
         return (c.crossed, c.price, c.openedAt, c.keeper);
+    }
+
+    /// @notice Both interest indices as they stand at this moment, including time not yet written to storage.
+    function indicesNow() public view returns (uint128 borrowNow, uint128 supplyNow) {
+        uint256 since = block.timestamp - accruedAt;
+        uint256 b = borrowIndex + (uint256(borrowIndex) * borrowRateBps * since) / (BPS * YEAR);
+
+        // Lenders are paid only while the last reading is alive.
+        uint256 until = uint256(bandSettledAt) + readingLife;
+        uint256 paid = accruedAt >= until ? 0 : (block.timestamp < until ? block.timestamp : until) - accruedAt;
+        uint256 s = supplyIndex +
+            (uint256(supplyIndex) * borrowRateBps * utilisationBand * (BPS - reserveBps) * paid) /
+            (uint256(BANDS) * BPS * BPS * YEAR);
+
+        borrowNow = b > MAX_INDEX ? MAX_INDEX : uint128(b);
+        supplyNow = s > MAX_INDEX ? MAX_INDEX : uint128(s);
+    }
+
+    /// @notice What lenders earn per year right now, in hundredths of a percent: the borrow rate, times the
+    ///         lent-out share of the pool at the last reading, less the buffer. Zero once the reading is stale.
+    function supplyRateBps() external view returns (uint256) {
+        if (block.timestamp >= uint256(bandSettledAt) + readingLife) return 0;
+        return (uint256(borrowRateBps) * utilisationBand * (BPS - reserveBps)) / (uint256(BANDS) * BPS);
+    }
+
+    /// @notice The reading that is waiting to be settled, if any. Anyone may decrypt it.
+    function pendingReading() external view returns (euint8 band, uint64 askedAt) {
+        return (_pendingBand, bandAskedAt);
     }
 
     /// @notice The price the market would use now, and whether it is fresh and inside the bounds.
@@ -181,18 +275,18 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
     /// @notice Put dollars into the pool. The market must be an operator of the caller's dollar token.
     function supply(externalEuint64 amount, bytes calldata inputProof) external {
+        euint64 current = _accruedSupply(msg.sender);
         euint64 moved = _pull(dollar, msg.sender, FHE.fromExternal(amount, inputProof));
-        euint64 current = _supplied[msg.sender];
         _supplied[msg.sender] = FHE.isInitialized(current) ? FHE.add(current, moved) : moved;
         _shareSupply(msg.sender);
         emit Supplied(msg.sender);
     }
 
-    /// @notice Take dollars back out, up to what the caller supplied. If the pool does not hold the amount
-    ///         right now (it is lent out), nothing moves.
+    /// @notice Take dollars back out, up to what the caller supplied plus the interest it earned. If the pool
+    ///         does not hold the amount right now (it is lent out), nothing moves.
     function withdrawSupply(externalEuint64 amount, bytes calldata inputProof) external {
-        euint64 current = _supplied[msg.sender];
-        if (!FHE.isInitialized(current)) revert NoPosition();
+        if (!FHE.isInitialized(_supplied[msg.sender])) revert NoPosition();
+        euint64 current = _accruedSupply(msg.sender);
 
         euint64 out = FHE.min(FHE.fromExternal(amount, inputProof), current);
         euint64 sent = _push(dollar, msg.sender, out);
@@ -214,6 +308,8 @@ contract PrivityMarket is ZamaMultiChainConfig {
         } else {
             p.collateral = moved;
             p.debt = FHE.asEuint64(0);
+            _accrue();
+            debtIndexOf[msg.sender] = borrowIndex;
         }
         _sharePosition(p, msg.sender);
         emit Deposited(msg.sender);
@@ -226,6 +322,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
         if (!FHE.isInitialized(p.collateral)) revert NoPosition();
         (uint64 price, bool usable) = currentPrice();
         if (!usable) revert PriceUnavailable();
+        _accrueDebt(p, msg.sender);
 
         euint64 asked = FHE.fromExternal(amount, inputProof);
         euint128 debtAfter = FHE.add(FHE.asEuint128(p.debt), FHE.asEuint128(asked));
@@ -233,17 +330,20 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
         euint64 sent = _push(dollar, msg.sender, FHE.select(withinLimit, asked, FHE.asEuint64(0)));
         p.debt = FHE.add(p.debt, sent);
+        _setTotalDebt(FHE.add(_totalDebt, sent));
         _sharePosition(p, msg.sender);
         emit Borrowed(msg.sender);
     }
 
-    /// @notice Pay debt back. Anything above the debt is not taken.
+    /// @notice Pay debt back, interest included. Anything above the debt is not taken.
     function repay(externalEuint64 amount, bytes calldata inputProof) external {
         Position storage p = _positions[msg.sender];
         if (!FHE.isInitialized(p.collateral)) revert NoPosition();
+        _accrueDebt(p, msg.sender);
 
         euint64 moved = _pull(dollar, msg.sender, FHE.min(FHE.fromExternal(amount, inputProof), p.debt));
         p.debt = FHE.sub(p.debt, moved);
+        _setTotalDebt(FHE.sub(_totalDebt, moved));
         _sharePosition(p, msg.sender);
         emit Repaid(msg.sender);
     }
@@ -254,6 +354,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
         Position storage p = _positions[msg.sender];
         if (!FHE.isInitialized(p.collateral)) revert NoPosition();
         (uint64 price, bool usable) = currentPrice();
+        _accrueDebt(p, msg.sender);
 
         euint64 asked = FHE.fromExternal(amount, inputProof);
         ebool hasIt = FHE.le(asked, p.collateral);
@@ -290,6 +391,10 @@ contract PrivityMarket is ZamaMultiChainConfig {
             // The earlier keeper never settled: their bond is forfeited.
             keeperPot += checkBond;
         }
+
+        // The question is about what is owed now, interest included.
+        _accrueDebt(p, borrower);
+        _sharePosition(p, borrower);
 
         ebool crossed = _overLimit(p, price);
         FHE.allowThis(crossed);
@@ -341,8 +446,97 @@ contract PrivityMarket is ZamaMultiChainConfig {
     }
 
     // ------------------------------------------------------------------------------------------------
+    // Interest for lenders
+    // ------------------------------------------------------------------------------------------------
+
+    /// @notice Ask how much of the pool is lent out. The answer is one encrypted number from 0 to `BANDS`
+    ///         (tenths, rounded down) that anyone may decrypt. Nothing else about the pool becomes public, and
+    ///         this can be asked at most once per `readingGap`.
+    /// @dev lent out = debt / (debt + dollars the market holds). The market's own dollar balance is a
+    ///      ciphertext it is allowed to compute on. The stored debts leave out interest not yet brought up to
+    ///      date, which makes the number err low, the safe side.
+    function readUtilisation() external {
+        if (bandAskedAt != 0 && block.timestamp - bandAskedAt < readingGap) revert ReadingTooSoon();
+
+        euint64 held = dollar.confidentialBalanceOf(address(this));
+        euint128 debt = FHE.asEuint128(_totalDebt);
+        euint128 pool = FHE.isInitialized(held) ? FHE.add(debt, FHE.asEuint128(held)) : debt;
+
+        // The band is the largest k with debt * BANDS >= pool * k. An empty pool reads as zero.
+        euint128 scaledDebt = FHE.mul(debt, uint128(BANDS));
+        euint8 band = FHE.asEuint8(0);
+        euint128 step = pool;
+        for (uint8 k = 1; k <= BANDS; ++k) {
+            band = FHE.select(FHE.ge(scaledDebt, step), FHE.asEuint8(k), band);
+            if (k < BANDS) step = FHE.add(step, pool);
+        }
+        band = FHE.select(FHE.eq(_totalDebt, uint64(0)), FHE.asEuint8(0), band);
+
+        FHE.allowThis(band);
+        FHE.makePubliclyDecryptable(band);
+        _pendingBand = band;
+        bandAskedAt = uint64(block.timestamp);
+        emit UtilisationAsked(msg.sender);
+    }
+
+    /// @notice Settle a reading with the decrypted number and the key management service's signatures. From
+    ///         here lenders are paid on that share of the pool until the reading runs out or is replaced.
+    function settleUtilisation(uint8 band, bytes calldata decryptionProof) external {
+        if (!FHE.isInitialized(_pendingBand)) revert NoOpenReading();
+
+        bytes32[] memory handles = new bytes32[](1);
+        handles[0] = FHE.toBytes32(_pendingBand);
+        FHE.checkSignatures(handles, abi.encode(band), decryptionProof);
+
+        // The old reading pays up to this moment, the new one from here.
+        _accrue();
+        utilisationBand = band;
+        bandSettledAt = uint64(block.timestamp);
+        _pendingBand = euint8.wrap(bytes32(0));
+        emit UtilisationRead(band);
+    }
+
+    // ------------------------------------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------------------------------------
+
+    /// Moves both indices forward to now.
+    function _accrue() private {
+        if (block.timestamp == accruedAt) return;
+        (borrowIndex, supplyIndex) = indicesNow();
+        accruedAt = uint64(block.timestamp);
+    }
+
+    /// Brings a borrower's stored debt up to date: debt * index now / index at their last action.
+    function _accrueDebt(Position storage p, address borrower) private {
+        _accrue();
+        uint128 from = debtIndexOf[borrower];
+        if (from == borrowIndex) return;
+        debtIndexOf[borrower] = borrowIndex;
+
+        euint64 grown = _rescaled(p.debt, borrowIndex, from);
+        _setTotalDebt(FHE.add(_totalDebt, FHE.sub(grown, p.debt)));
+        p.debt = grown;
+    }
+
+    /// Returns a lender's balance brought up to date, and records that it now stands at the current index.
+    function _accruedSupply(address lender) private returns (euint64 current) {
+        _accrue();
+        current = _supplied[lender];
+        uint128 from = supplyIndexOf[lender];
+        supplyIndexOf[lender] = supplyIndex;
+        if (FHE.isInitialized(current) && from != supplyIndex) current = _rescaled(current, supplyIndex, from);
+    }
+
+    /// amount * to / from, rounded down. Both indices are under 2^64, so the product fits in 128 bits.
+    function _rescaled(euint64 amount, uint128 to, uint128 from) private returns (euint64) {
+        return FHE.asEuint64(FHE.div(FHE.mul(FHE.asEuint128(amount), to), from));
+    }
+
+    function _setTotalDebt(euint64 total) private {
+        _totalDebt = total;
+        FHE.allowThis(total);
+    }
 
     /// Takes shares worth the debt plus the penalty, at the price of the check, and clears the debt. What is
     /// left of the collateral stays the borrower's. If the collateral is worth less than that, all of it goes.
@@ -360,6 +554,7 @@ contract PrivityMarket is ZamaMultiChainConfig {
 
         p.collateral = FHE.sub(p.collateral, taken);
         p.debt = FHE.sub(p.debt, writtenOff);
+        _setTotalDebt(FHE.sub(_totalDebt, writtenOff));
         _sharePosition(p, borrower);
 
         _seizedShares = FHE.add(_seizedShares, taken);

@@ -8,6 +8,13 @@ export default defineConfig({
     profiles: {
       default: {
         version: '0.8.27',
+        // The market is close to the 24 KB contract size limit without the optimizer.
+        settings: {
+          optimizer: {
+            enabled: true,
+            runs: 200,
+          },
+        },
       },
       production: {
         version: '0.8.27',
