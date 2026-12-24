@@ -12,6 +12,7 @@ it has crossed its limit.
 - **Source:** [the market, verified on BscScan](https://testnet.bscscan.com/address/0x64dc3fa6d1c71dbb12b723627144478be71f5831#code)
 - **Video (2:42):** [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), a full loan and a liquidation on this
   deployment
+- **Post on X:** [x.com/Big14teru/status/2135988394467447145](https://x.com/Big14teru/status/2135988394467447145)
 
 Built on the Zama Protocol (FHEVM) for the Zama track of the BNB Privacy Hackathon (Zama Developer Program,
 Season 6).
@@ -260,7 +261,6 @@ argument). What is still missing is listed next.
 - **The pool can be read once a minute on this testnet.** Each reading publishes one number from 0 to 10; a real
   market would allow it far less often, so that single loans cannot be followed through it.
 - **No audit.** The contracts have tests and nothing more.
-- **No X thread yet.**
 
 ## How this meets the brief
 
@@ -273,7 +273,7 @@ Zama's submission requirements for Season 6, in Zama's words.
 | "Working demo deployed on a website"                                                           | [privityhq.vercel.app](https://privityhq.vercel.app)                                                                                                                           |
 | "Clear, well-structured project documentation"                                                 | This README, and the comments in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol)                                                                                  |
 | "A 3-minute video demo pitching the project"                                                   | [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), 2 minutes 42 seconds, recorded on this deployment; its script is in [`docs/video/NARRATION.md`](docs/video/NARRATION.md) |
-| "A thread or article published on X introducing your project"                                  | Not published yet                                                                                                                                                              |
+| "A thread or article published on X introducing your project"                                  | [The post on X](https://x.com/Big14teru/status/2135988394467447145), with a 30-second clip                                                                                     |
 
 ## Run it
 
