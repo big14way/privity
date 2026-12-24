@@ -1,6 +1,6 @@
 # Pitch video: script
 
-The pitch video ([youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), 2 minutes 42 seconds) is Godswill Idolor
+The pitch video ([youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), 2 minutes 41 seconds) is Godswill Idolor
 speaking to camera over screen recordings. `scenes.json` lists the screen recordings and `cut.json` the order they
 are cut in; a local recorder and builder (Playwright, ffmpeg) made the clips and the cut. Every product scene was
 recorded on BNB Smart Chain testnet against the deployed contracts on Dec 23 2026, while the US market was closed,

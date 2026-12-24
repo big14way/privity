@@ -9,8 +9,9 @@ it has crossed its limit.
 - **Proof:** [one whole loan on BNB testnet, 40 steps, every transaction](docs/testnet-loan.json), including
   [the liquidation](https://testnet.bscscan.com/tx/0x7fc9908346de4be2c36770178b0c672d59fbac19709949d0e9b31a8564e2e5c2) and
   [the sale of the seized shares](https://testnet.bscscan.com/tx/0xbb3b463dbd030dd9f125fa6fee17d8d088d8da897ee80dabf93e262025f6c28a)
-- **Source:** [the market, verified on BscScan](https://testnet.bscscan.com/address/0x64dc3fa6d1c71dbb12b723627144478be71f5831#code)
-- **Video (2:42):** [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), a full loan and a liquidation on this
+- **Source:** [the market, verified on BscScan](https://testnet.bscscan.com/address/0x64dc3fa6d1c71dbb12b723627144478be71f5831#code) and
+  [on Sourcify](https://repo.sourcify.dev/97/0x64dc3fa6d1c71dbb12b723627144478be71f5831)
+- **Video (2:41):** [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), a full loan and a liquidation on this
   deployment
 - **Post on X:** [x.com/Big14teru/status/2135988394467447145](https://x.com/Big14teru/status/2135988394467447145)
 
@@ -163,19 +164,20 @@ flowchart LR
 
 ## Who can read what
 
-| What                                                                                            | On-chain                    | Who can decrypt it                                                                                           |
-| ----------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| A borrower's collateral and debt, and so their liquidation price                                | Encrypted                   | That borrower only. Not the pool owner, a lender or a keeper (steps 13 and 14 of the recorded run)           |
-| A lender's balance in the pool                                                                  | Encrypted                   | That lender only                                                                                             |
-| Token balances and transfer amounts (stock and dollars, ERC-7984)                               | Encrypted                   | The holder only                                                                                              |
-| The amount in any request (deposit, borrow, repay, withdraw, buy)                               | Encrypted                   | The sender only. Events name who acted and carry no amounts                                                  |
-| Whether a request was granted or refused                                                        | Not visible                 | The sender, by reading their own numbers afterwards                                                          |
-| "Is this loan over its limit?"                                                                  | One encrypted bit per check | Everyone, and only after someone staked a bond to ask                                                        |
-| How much of the pool is lent out                                                                | Computed under encryption   | Everyone, as tenths rounded down, at most once per interval                                                  |
-| The sum of all debts                                                                            | Encrypted                   | Nobody. The contract computes on it                                                                          |
-| Running totals of liquidations and sales                                                        | Encrypted                   | The pool owner only. An owner who reads them after every liquidation can work out the size of each one       |
-| How many seized shares are for sale                                                             | Encrypted                   | The pool owner. A buyer learns how many they bought, which is all of it when they ask for more than there is |
-| That an address has a position; the share price; whether the US market is open; rules and rates | Public                      | Everyone                                                                                                     |
+| What                                                                                            | On-chain                    | Who can decrypt it                                                                                                                    |
+| ----------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A borrower's collateral and debt, and so their liquidation price                                | Encrypted                   | That borrower only. Not the pool owner, a lender or a keeper (steps 13 and 14 of the recorded run)                                    |
+| A lender's balance in the pool                                                                  | Encrypted                   | That lender only                                                                                                                      |
+| Token balances and transfer amounts (stock and dollars, ERC-7984)                               | Encrypted                   | The holder only                                                                                                                       |
+| The amount in any request (deposit, borrow, repay, withdraw, buy)                               | Encrypted                   | The sender only. Events name who acted and carry no amounts                                                                           |
+| Whether a request was granted or refused                                                        | Not visible                 | The sender, by reading their own numbers afterwards                                                                                   |
+| "Is this loan over its limit?"                                                                  | One encrypted bit per check | Everyone, and only after someone staked a bond to ask                                                                                 |
+| How much of the pool is lent out                                                                | Computed under encryption   | Everyone, as tenths rounded down, at most once per interval                                                                           |
+| The sum of all debts                                                                            | Encrypted                   | Nobody. The contract computes on it                                                                                                   |
+| Running totals of liquidations and sales                                                        | Encrypted                   | The pool owner only. An owner who reads them after every liquidation can work out the size of each one                                |
+| How many seized shares are for sale                                                             | Encrypted                   | The pool owner. A buyer learns how many they bought, which is all of it when they ask for more than there is                          |
+| How many shares a wallet wraps into the confidential token, or unwraps out of it                | Public                      | Everyone: it is an ordinary token transfer. It is an upper bound on what that wallet can deposit as collateral, not the amount itself |
+| That an address has a position; the share price; whether the US market is open; rules and rates | Public                      | Everyone                                                                                                                              |
 
 ## What the Zama Protocol does here
 
@@ -272,7 +274,7 @@ Zama's submission requirements for Season 6, in Zama's words.
 | "Smart contract and frontend code base"                                                        | [`contracts/`](contracts), [`test/`](test), [`scripts/`](scripts) and [`web/`](web) in this repository                                                                         |
 | "Working demo deployed on a website"                                                           | [privityhq.vercel.app](https://privityhq.vercel.app)                                                                                                                           |
 | "Clear, well-structured project documentation"                                                 | This README, and the comments in [`contracts/PrivityMarket.sol`](contracts/PrivityMarket.sol)                                                                                  |
-| "A 3-minute video demo pitching the project"                                                   | [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), 2 minutes 42 seconds, recorded on this deployment; its script is in [`docs/video/NARRATION.md`](docs/video/NARRATION.md) |
+| "A 3-minute video demo pitching the project"                                                   | [youtu.be/ICRe1CH-A6Y](https://youtu.be/ICRe1CH-A6Y), 2 minutes 41 seconds, recorded on this deployment; its script is in [`docs/video/NARRATION.md`](docs/video/NARRATION.md) |
 | "A thread or article published on X introducing your project"                                  | [The post on X](https://x.com/Big14teru/status/2135988394467447145), with a 30-second clip                                                                                     |
 
 ## Run it
